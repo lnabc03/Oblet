@@ -909,6 +909,9 @@ export async function boot() {
     /** 主题身份切换冒烟（多主题二期）：走正式保存+广播链路 */
     testSetThemeId: (id: string | null) =>
       switchTypography({ theme_id: id }),
+    /** 双引擎图表冒烟：走正式设置保存+广播链路 */
+    testSetDiagramEngine: (engine: "mermaid" | "pele" | null) =>
+      switchTypography({ diagram_engine: engine }),
     /** 重置文档（验证脚本用）：多段测试同窗口连续跑时避免状态污染 */
     reset: (content: string) =>
       crepe.editor.action(replaceAll(content)),

@@ -568,55 +568,83 @@ body.ob-narrow-optimized .tab-arrow-right {
     min-width: 420px;
   }
 }
-/* mermaid 硬编码色兜底：新图表（sequence 底部框/生命线/序号、timeline、kanban）不响应
-   themeVariables，颜色写死在渲染代码里——CSS 覆盖 presentation attribute 与内联 <style> */
+/* Pele 实验引擎：颜色/字体全部引用主题变量，body 主题类切换后 SVG 自动变色，无需重渲染。
+   系列色与 mermaid.ts 中原有多色盘一致；自定义 init 的图回退 Mermaid，不走此分支。 */
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid.ob-pele {
+  --pele-bg: var(--ob-bg);
+  --pele-fg: var(--ob-text);
+  --pele-fg-on-light: #1f1f1f;
+  --pele-fg-on-dark: #ffffff;
+  --pele-muted: var(--ob-text-mut);
+  --pele-line: var(--ob-accent);
+  --pele-surface: var(--ob-bg-alt);
+  --pele-surface-alt: var(--ob-bg);
+  --pele-border: var(--ob-accent);
+  --pele-accent: var(--ob-accent);
+  --pele-critical: var(--ob-hl-deleted, #e45756);
+  --pele-error: var(--ob-hl-deleted, #e06c75);
+  --pele-font: var(--ob-font);
+  --pele-font-mono: var(--ob-font-mono);
+  --pele-radius: 4px;
+  --pele-series-1: #7b6cd9;
+  --pele-series-2: #4c9aff;
+  --pele-series-3: #63c2a3;
+  --pele-series-4: #e8a87c;
+  --pele-series-5: #c78fd6;
+  --pele-series-6: #5fb3d4;
+  --pele-series-7: #e6b84c;
+  --pele-series-8: #e88a8a;
+}
+/* Mermaid 硬编码色兜底：新图表（sequence 底部框/生命线/序号、timeline、kanban）不响应
+   themeVariables，颜色写死在渲染代码里——CSS 覆盖 presentation attribute 与内联 <style>。
+   全部限定 svg:not(.pele)：部分 aria-roledescription 与 Pele 相同，不能误伤 Pele 原生配色。 */
 /* 时序图 actor 底部标签方框：硬编码浅灰 #eaeaea/#666 */
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg .actor.actor-bottom {
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele) .actor.actor-bottom {
   fill: var(--ob-bg-alt) !important;
   stroke: var(--ob-accent) !important;
 }
 /* 时序图生命线：硬编码灰 #999 */
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg .actor-line {
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele) .actor-line {
   stroke: var(--ob-text-mut) !important;
 }
 /* 时序图序号徽章：mermaid 让圆底与数字共用 sequenceNumberColor（同色即隐形）——CSS 分离双色：
    圆底 = bg-alt（深浅自适应），数字 = 正文色（深浅自适应） */
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg [id$="-sequencenumber"] {
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele) [id$="-sequencenumber"] {
   fill: var(--ob-bg-alt) !important;
 }
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg .sequenceNumber {
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele) .sequenceNumber {
   fill: var(--ob-text) !important;
 }
 /* 时间线节点底：硬编码深色（观感"纯黑"），改 bg-alt + accent 边框与其余图表一致。
    限定 timeline 作用域——architecture 的 group 边框也用 node-bkg，误伤会实色填充遮住内部 service */
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg[aria-roledescription="timeline"] .node-bkg {
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele)[aria-roledescription="timeline"] .node-bkg {
   fill: var(--ob-bg-alt) !important;
   stroke: var(--ob-accent) !important;
 }
 /* XY 图表文本：fill="#131300" 硬编码深色，深浅模式都黑——改用主题正文色 */
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg[aria-roledescription="xychart"] text {
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele)[aria-roledescription="xychart"] text {
   fill: var(--ob-text) !important;
 }
 /* 思维导图子节点：section 色被算成 hsl(...,0%) 纯黑——按 aria-roledescription 精确作用域改 bg-alt */
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg[aria-roledescription="mindmap"] .mindmap-node:not(.section-root) rect,
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg[aria-roledescription="mindmap"] .mindmap-node:not(.section-root) path,
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg[aria-roledescription="mindmap"] .mindmap-node:not(.section-root) circle,
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg[aria-roledescription="mindmap"] .mindmap-node:not(.section-root) polygon {
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele)[aria-roledescription="mindmap"] .mindmap-node:not(.section-root) rect,
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele)[aria-roledescription="mindmap"] .mindmap-node:not(.section-root) path,
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele)[aria-roledescription="mindmap"] .mindmap-node:not(.section-root) circle,
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele)[aria-roledescription="mindmap"] .mindmap-node:not(.section-root) polygon {
   fill: var(--ob-bg-alt) !important;
   stroke: var(--ob-accent) !important;
 }
 /* XY 图表背景：硬编码 fill="white" → 透明 */
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg[aria-roledescription="xychart"] rect.background {
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele)[aria-roledescription="xychart"] rect.background {
   fill: transparent !important;
 }
 /* 看板：列背景（无 class 的 rect）与卡片（rect.basic.label-container）全透；
    用 kanban 作用域 + rect 限定，避免误伤 mindmap 根节点圆圈（circle.basic.label-container） */
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg[aria-roledescription="kanban"] .cluster rect,
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg[aria-roledescription="kanban"] rect.basic.label-container {
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele)[aria-roledescription="kanban"] .cluster rect,
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele)[aria-roledescription="kanban"] rect.basic.label-container {
   fill: transparent !important;
 }
 /* 甘特已完成事件：doneTaskBkgColor 被 base updateColors 重算成 lightgrey——CSS 兜底 */
-.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg .task[class*="done"] {
+.markdown-rendered .ProseMirror .milkdown-code-block .preview .ob-mermaid svg:not(.pele) .task[class*="done"] {
   fill: var(--ob-bg-alt) !important;
   stroke: var(--ob-accent) !important;
 }

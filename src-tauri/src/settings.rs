@@ -57,6 +57,9 @@ pub struct EditorSetting {
     // 窄屏优化：None = 自动（默认，按窗口尺寸）；Some(true/false) = 手动强制开/关
     #[serde(default)]
     pub narrow_screen_optimization: Option<bool>,
+    // 图表引擎：None/"mermaid" = Mermaid（稳定默认）；"pele" = Pele 实验渲染器
+    #[serde(default)]
+    pub diagram_engine: Option<String>,
     // 主题模式（多主题一期）：None/"dark" = 深色（现状默认）；"light" = 浅色；"system" = 跟随系统
     #[serde(default)]
     pub theme_mode: Option<String>,

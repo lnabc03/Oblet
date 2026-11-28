@@ -9,6 +9,8 @@ import {
   type ThemeMode,
 } from "./theme-classes";
 
+export type DiagramEngine = "mermaid" | "pele";
+
 export interface Settings {
   version: number | null;
   editor: EditorSettings;
@@ -44,6 +46,8 @@ export interface EditorSettings {
   toc?: boolean | null;
   /** 窄屏优化：null = 自动（默认，宽 ≤640px 且高 ≥ 宽）；true = 强制开；false = 强制关 */
   narrow_screen_optimization?: boolean | null;
+  /** 图表引擎：null/"mermaid" = Mermaid（稳定默认）；"pele" = Pele 1.13 实验渲染器 */
+  diagram_engine?: DiagramEngine | null;
   /** 主题模式（多主题一期）：null/"dark" = 深色（默认）；"light" = 浅色；"system" = 跟随系统 */
   theme_mode?: ThemeMode | null;
   /** 主题身份（多主题二期）：null/"anuppuccin" = AnuPpuccin（默认）；其余见 theme-classes.ts 注册表 */
@@ -148,6 +152,9 @@ export function applyTypography(e: EditorSettings) {
   document.body.classList.toggle("ob-toc-hidden", e.toc === false);
   // 窄屏优化：手动开/关优先；默认自动跟随窗口宽度与宽高比
   syncNarrowOptimization();
+  // 图表引擎类仅作变更信号：mermaid.ts 的 body observer 据此触发已有预览换引擎重渲染；
+  // Pele 配色本身全部走 CSS 变量，普通深浅/主题切换无需重渲染。
+  document.body.classList.toggle("ob-diagram-pele", e.diagram_engine === "pele");
 }
 
 /** 保存排版设置并广播到所有窗口 */

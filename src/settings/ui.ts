@@ -117,6 +117,13 @@ export async function initSettingsUI(container: HTMLElement) {
             <option value="off">始终关闭</option>
           </select>
         </label>
+        <label class="check-row" title="Pele 更快且用 CSS 跟随主题；布局及部分 Mermaid init/frontmatter 配置可能不同">
+          <span>图表引擎</span>
+          <select id="diagram-engine-select">
+            <option value="mermaid">Mermaid（稳定）</option>
+            <option value="pele">Pele（实验）</option>
+          </select>
+        </label>
       </div>
       <div class="settings-section">
         <h3>界面</h3>
@@ -296,6 +303,9 @@ export async function initSettingsUI(container: HTMLElement) {
     const narrow = ed.narrow_screen_optimization;
     overlay.querySelector<HTMLSelectElement>("#narrow-screen-select")!.value =
       narrow == null ? "auto" : narrow === true ? "on" : "off";
+    // 图表引擎：null/未知值 = 稳定 Mermaid；仅显式 pele 进入实验路径
+    overlay.querySelector<HTMLSelectElement>("#diagram-engine-select")!.value =
+      ed.diagram_engine === "pele" ? "pele" : "mermaid";
     renderKeymapList();
   }
 
@@ -331,6 +341,17 @@ export async function initSettingsUI(container: HTMLElement) {
       await switchTypography({
         narrow_screen_optimization: v === "auto" ? null : v === "on",
       });
+    });
+
+  // 图表引擎：稳定默认写回 null；body 类变更信号触发所有已挂载预览即时换引擎。
+  overlay
+    .querySelector<HTMLSelectElement>("#diagram-engine-select")!
+    .addEventListener("change", async (e) => {
+      const v = (e.target as HTMLSelectElement).value;
+      await switchTypography({ diagram_engine: v === "pele" ? "pele" : null });
+      if (v === "pele") {
+        notify("Pele 实验引擎已启用；带自定义 Mermaid init/config 的图仍由 Mermaid 渲染", "info");
+      }
     });
 
   // 复选框：change 即保存应用；取值为默认值时写回 null（跟随默认，文件自说明）
