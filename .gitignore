@@ -34,3 +34,12 @@ release/
 # docs/ 已入库：存放平台适配等正式文档
 ref/
 scripts/
+test-fixtures/
+AGENTS.md
+CLAUDE.md
+
+# 已从远端移除的测试/过程文档（保留本地与 Git 历史）
+docs/Acrylic适配方案.md
+docs/Oblet-打磨清单.md
+docs/tab-切换测试文档.md
+docs/序列化保真排查与修复方案.md
