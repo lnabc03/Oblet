@@ -373,7 +373,7 @@ export async function initSettingsUI(container: HTMLElement) {
       });
     });
 
-  // 清空最近打开历史（recent_files 由 add_tab 全平台登记，欢迎页/应用菜单消费）
+  // 清空最近打开历史（recent_files 由 Rust 打开链路登记，欢迎页/应用菜单消费）
   overlay
     .querySelector(".clear-recents-btn")
     ?.addEventListener("click", async () => {

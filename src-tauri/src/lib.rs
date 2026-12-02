@@ -119,6 +119,8 @@ fn open_or_focus(app: &AppHandle, path: &str) {
     {
         Ok(win) => {
             app.state::<AppState>().register(&label, path);
+            // 首窗由 Rust 直接登记，不经过前端 add_tab；最近历史需在此同步记录。
+            settings::note_recent_file(app, path);
             let _ = state::FIRST_WINDOW_BUILT_MS.set(state::epoch_ms());
             // 兜底：前端加载异常永远不来 show 时，3s 后强制显示，避免幽灵进程
             std::thread::spawn(move || {
