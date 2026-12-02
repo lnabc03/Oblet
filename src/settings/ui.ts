@@ -120,8 +120,8 @@ export async function initSettingsUI(container: HTMLElement) {
         <label class="check-row" title="Pele 更快且用 CSS 跟随主题；布局及部分 Mermaid init/frontmatter 配置可能不同">
           <span>图表引擎</span>
           <select id="diagram-engine-select">
-            <option value="mermaid">Mermaid（稳定）</option>
-            <option value="pele">Pele（实验）</option>
+            <option value="mermaid">Mermaid</option>
+            <option value="pele">Pele</option>
           </select>
         </label>
       </div>
