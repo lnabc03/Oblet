@@ -2,6 +2,17 @@
 
 本文件记录 Oblet 各版本变更，遵循[语义化版本](https://semver.org/lang/zh-CN/)。自 v0.4.2 起正式维护。
 
+## [0.9.4] - 2026-12-02
+
+### 新增
+- **可选 Pele 图表引擎**：设置中可在 Mermaid 与 Pele 间切换，默认仍使用 Mermaid；Pele 采用懒加载并通过 CSS 变量跟随主题，带自定义 Mermaid `init` 或 frontmatter `config` 的图自动回退 Mermaid。
+
+### 变更
+- 图表引擎选项名称精简为「Mermaid」「Pele」。
+
+### 修复
+- 双击 `.md` 冷启动 Oblet 时，文件现在会正确写入「最近打开」。
+
 ## [0.9.3] - 2026-11-12
 
 ### 修复
