@@ -1,6 +1,6 @@
 // 出口审计：zip 内容完整性校验（随审随用；任一检查 FAIL 即退出码 1，可作发布硬闸门）
 // 用法: node .github/audit-zip.mjs [zip 路径]（缺省按 tauri.conf.json 版本号定位）
-import { execSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,9 +25,33 @@ const check = (label, ok, detail = "") => {
 };
 
 const tmp = mkdtempSync(join(tmpdir(), "oblet-audit-"));
-execSync(
-  `powershell -NoProfile -Command "Expand-Archive -Path '${zipPath}' -DestinationPath '${tmp.replace(/\\/g, "/")}' -Force"`
+// 直接调用 .NET 的两参数解压 API：Expand-Archive 在部分 Windows PowerShell
+// 环境会误绑三参数重载并抛 MethodCountCouldNotFindBest（v0.9.4 发版实踩）。
+// 路径经环境变量传入，避免 shell 引号拼接与中文路径转义问题。
+const extract = spawnSync(
+  "powershell.exe",
+  [
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory($env:OBLET_AUDIT_ZIP, $env:OBLET_AUDIT_TMP)",
+  ],
+  {
+    env: {
+      ...process.env,
+      OBLET_AUDIT_ZIP: zipPath,
+      OBLET_AUDIT_TMP: tmp,
+    },
+    encoding: "utf8",
+  }
 );
+if (extract.status !== 0) {
+  const detail = (extract.stderr || extract.stdout || extract.error?.message || "")
+    .trim();
+  console.error("zip 解压失败:", detail);
+  rmSync(tmp, { recursive: true, force: true });
+  process.exit(1);
+}
 const md5 = (p) => createHash("md5").update(readFileSync(p)).digest("hex");
 const zipExe = md5(join(tmp, "oblet.exe"));
 const buildExe = md5(join(root, "src-tauri", "target", "release", "oblet.exe"));
