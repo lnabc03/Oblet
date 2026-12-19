@@ -6,6 +6,7 @@ DATA_HOME=${XDG_DATA_HOME:-"$HOME/.local/share"}
 CONFIG_HOME=${XDG_CONFIG_HOME:-"$HOME/.config"}
 APP_DIR="$DATA_HOME/oblet"
 APPIMAGE="$APP_DIR/Oblet.AppImage"
+NATIVE_BINARY="$APP_DIR/oblet"
 APPLICATIONS="$DATA_HOME/applications"
 DESKTOP="$APPLICATIONS/oblet.desktop"
 MIME_XML="$DATA_HOME/mime/packages/oblet-markdown.xml"
@@ -31,7 +32,7 @@ if command -v xdg-mime >/dev/null 2>&1; then
   fi
 fi
 
-rm -f "$DESKTOP" "$MIME_XML" "$APPIMAGE" "$PREVIOUS_DEFAULT"
+rm -f "$DESKTOP" "$MIME_XML" "$APPIMAGE" "$NATIVE_BINARY" "$PREVIOUS_DEFAULT"
 for size in 32x32 128x128 256x256; do
   rm -f "$DATA_HOME/icons/hicolor/$size/apps/oblet.png"
 done

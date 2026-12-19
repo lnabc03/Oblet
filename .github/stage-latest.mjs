@@ -23,6 +23,8 @@ const zipName = `Oblet-${version}-win-x64.zip`;
 const apkName = `Oblet-${version}-android-arm64.apk`;
 const appImageName = `Oblet-${version}-linux-x86_64.AppImage`;
 const appImageShaName = `${appImageName}.sha256`;
+const nativeTarName = `Oblet-${version}-linux-x86_64.tar.gz`;
+const nativeTarShaName = `${nativeTarName}.sha256`;
 const desktopTarget = join(releaseDir, "Oblet-latest-win-x64");
 const androidTarget = join(releaseDir, "Oblet-latest-android-arm64");
 const linuxTarget = join(releaseDir, "Oblet-latest-linux-x86_64");
@@ -77,14 +79,34 @@ try {
     "--pattern", apkName,
     "--pattern", appImageName,
     "--pattern", appImageShaName,
+    "--pattern", nativeTarName,
+    "--pattern", nativeTarShaName,
     "--clobber",
     "--dir", download,
   ]);
 
   const zipPath = join(download, zipName);
   const apkPath = join(download, apkName);
-  const appImagePath = join(download, appImageName);
-  const appImageShaPath = join(download, appImageShaName);
+
+  function stageCheckedLinuxAsset(name, shaName) {
+    const source = join(download, name);
+    const sourceSha = join(download, shaName);
+    const target = join(linuxNext, name);
+    if (!existsSync(source) || statSync(source).size === 0) {
+      throw new Error(`Release 中缺少有效的 Linux 资产: ${name}`);
+    }
+    const expectedSha = readFileSync(sourceSha, "utf8").trim().split(/\s+/)[0];
+    const actualSha = sha256(source);
+    if (actualSha !== expectedSha) {
+      throw new Error(`${name} 与 Release 中的 SHA-256 不一致`);
+    }
+    copyFileSync(source, target);
+    copyFileSync(sourceSha, join(linuxNext, shaName));
+    if (actualSha !== sha256(target)) {
+      throw new Error(`${name} 拷贝哈希不一致`);
+    }
+    return actualSha;
+  }
   execFileSync("powershell", [
     "-NoProfile",
     "-Command",
@@ -100,19 +122,8 @@ try {
     throw new Error("安卓 APK 拷贝哈希不一致");
   }
 
-  if (!existsSync(appImagePath) || statSync(appImagePath).size === 0) {
-    throw new Error("Release 中缺少有效的 Linux AppImage");
-  }
-  const expectedAppImageSha = readFileSync(appImageShaPath, "utf8").trim().split(/\s+/)[0];
-  const actualAppImageSha = sha256(appImagePath);
-  if (actualAppImageSha !== expectedAppImageSha) {
-    throw new Error("Linux AppImage 与 Release 中的 SHA-256 不一致");
-  }
-  copyFileSync(appImagePath, join(linuxNext, appImageName));
-  copyFileSync(appImageShaPath, join(linuxNext, appImageShaName));
-  if (actualAppImageSha !== sha256(join(linuxNext, appImageName))) {
-    throw new Error("Linux AppImage 拷贝哈希不一致");
-  }
+  const appImageSha = stageCheckedLinuxAsset(appImageName, appImageShaName);
+  const nativeTarSha = stageCheckedLinuxAsset(nativeTarName, nativeTarShaName);
 
   syncDirectory(desktopNext, desktopTarget);
   syncDirectory(androidNext, androidTarget, true);
@@ -120,8 +131,10 @@ try {
   console.log(`desktop -> ${desktopTarget}`);
   console.log(`android -> ${join(androidTarget, apkName)}`);
   console.log(`android sha256 -> ${sha256(join(androidTarget, apkName))}`);
-  console.log(`linux -> ${join(linuxTarget, appImageName)}`);
-  console.log(`linux sha256 -> ${sha256(join(linuxTarget, appImageName))}`);
+  console.log(`linux appimage -> ${join(linuxTarget, appImageName)}`);
+  console.log(`linux appimage sha256 -> ${appImageSha}`);
+  console.log(`linux native -> ${join(linuxTarget, nativeTarName)}`);
+  console.log(`linux native sha256 -> ${nativeTarSha}`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

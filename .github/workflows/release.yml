@@ -1,4 +1,4 @@
-# tag 触发（v*）：Windows 绿色 zip + 单 exe、Linux x86_64 AppImage、Android arm64 APK
+# tag 触发（v*）：Windows 绿色 zip + 单 exe、Linux AppImage + 原生 tar.gz、Android arm64 APK
 # 各平台发行物全部上传到同一个 GitHub Release
 # 缓存：sccache（Rust 编译单元级） + rust-cache（依赖 registry/target） + npm cache
 name: Release
@@ -155,12 +155,17 @@ jobs:
           )
           file "$OUT"
 
-      - name: Upload AppImage to Release
+      - name: Pack Arch native tarball
+        run: packaging/linux/pack-native.sh
+
+      - name: Upload Linux assets to Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             release/Oblet-*-linux-x86_64.AppImage
             release/Oblet-*-linux-x86_64.AppImage.sha256
+            release/Oblet-*-linux-x86_64.tar.gz
+            release/Oblet-*-linux-x86_64.tar.gz.sha256
           token: ${{ secrets.GITHUB_TOKEN }}
 
   # 安卓 arm64 APK：gen/android 工程已入库，ubuntu-latest 预装 Android SDK

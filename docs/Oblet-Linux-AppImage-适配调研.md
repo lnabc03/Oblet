@@ -1,10 +1,10 @@
 # Oblet Linux AppImage 适配调研（本机优先）
 
 > 调研日期：2026-12-19
-> 代码基线：`main@842a0ad`，Oblet v0.9.4
+> 代码基线：`main@842a0ad`（调研时 Oblet v0.9.4），Linux 首发版本 v0.10.0
 > 首版验收环境：Arch Linux rolling、x86_64、niri、Wayland
-> 范围：首版只要求在本机构建、运行并通过功能与外观验收。多发行版、旧系统和 ARM 仅保留为后续路线。
-> 实施状态：Linux AppImage 正式开发、打包和本机验收已完成；实测记录见第 13 节。
+> 范围：首版只要求在本机构建、运行并通过功能与外观验收。多发行版、旧系统和 ARM 仅保留为后续路线；发行形态为完整 AppImage 和复用系统 WebKitGTK 的 Arch 原生 tar.gz。
+> 实施状态：Linux AppImage、Arch 原生 tar.gz 的打包和本机验收已完成；实测记录见第 13 节。
 
 ## 1. 结论
 
@@ -111,14 +111,14 @@ src-tauri/target/release/bundle/appimage/
 建议发布名称：
 
 ```text
-Oblet-0.9.4-linux-x86_64.AppImage
+Oblet-0.10.0-linux-x86_64.AppImage
 ```
 
 Tauri 默认名称中的 `amd64` 与发布名称中的 `x86_64` 是同一架构。重命名后保留可执行权限：
 
 ```bash
-chmod +x Oblet-0.9.4-linux-x86_64.AppImage
-./Oblet-0.9.4-linux-x86_64.AppImage
+chmod +x Oblet-0.10.0-linux-x86_64.AppImage
+./Oblet-0.10.0-linux-x86_64.AppImage
 ```
 
 不需要 root，不需要安装到 `/usr`，也不要用 `sudo` 运行编辑器。
@@ -138,13 +138,13 @@ AppImage type 2 由运行时和 SquashFS 组成。运行时通常通过 FUSE 把
 | 双击 `.md` 打开 | 不一定 | `.desktop`、MIME 关联和 `%F` 参数共同完成 |
 | 文件管理器右键新建 | 否 | 按文件管理器单独实现，首版可保留欢迎页和 `--new` 入口 |
 | 所有发行版兼容 | 否 | 首版只验证本机 Arch |
-| 统一浏览器内核 | 否 | 仍使用系统 WebKitGTK |
+| 统一浏览器内核 | 已包含（AppImage）；原生包用系统库 | AppImage 自带 WebKitGTK/GTK 运行时；Arch 原生包直接使用系统的 `webkit2gtk-4.1` |
 | 统一字体栅格化效果 | 否 | FreeType 与 Windows DirectWrite 的观感不会完全一致 |
 
 本机已有 FUSE2，因此首版以直接挂载运行为主。发布说明仍可附上无 FUSE 时的官方回退：
 
 ```bash
-./Oblet-0.9.4-linux-x86_64.AppImage --appimage-extract-and-run
+./Oblet-0.10.0-linux-x86_64.AppImage --appimage-extract-and-run
 ```
 
 这属于启动回退，不应替代正常的 FUSE 路径验收。
@@ -201,8 +201,8 @@ $XDG_CONFIG_HOME/com.oblet.app/settings.json
 AppImage 官方支持 portable mode。如果 AppImage 同名旁存在 `<文件名>.config` 目录，运行时会把它设置为 `XDG_CONFIG_HOME`。使用 `app_config_dir()` 后，Oblet 无需再发明一套便携目录协议：
 
 ```bash
-mkdir Oblet-0.9.4-linux-x86_64.AppImage.config
-./Oblet-0.9.4-linux-x86_64.AppImage
+mkdir Oblet-0.10.0-linux-x86_64.AppImage.config
+./Oblet-0.10.0-linux-x86_64.AppImage
 ```
 
 设置将位于该目录下的 `com.oblet.app/settings.json`。默认仍使用 XDG 配置目录，用户显式创建该目录时才进入便携模式。
@@ -426,13 +426,13 @@ AppImage 文件被移动后，写死绝对路径的 `.desktop` 会失效。首�
 2. 若出现空白、GBM 错误或 WebKit 进程异常，先用一次性环境变量诊断：
 
 ```bash
-WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Oblet-0.9.4-linux-x86_64.AppImage
+WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Oblet-0.10.0-linux-x86_64.AppImage
 ```
 
 3. 若仍异常，再单独测试：
 
 ```bash
-WEBKIT_DISABLE_COMPOSITING_MODE=1 ./Oblet-0.9.4-linux-x86_64.AppImage
+WEBKIT_DISABLE_COMPOSITING_MODE=1 ./Oblet-0.10.0-linux-x86_64.AppImage
 ```
 
 4. 只有确认本机必须如此才能运行时，才把最小必要设置封装到 Linux 启动路径，并记录性能取舍。不要把诊断变量无差别写入所有平台或默认发布脚本。
@@ -515,16 +515,20 @@ WEBKIT_DISABLE_COMPOSITING_MODE=1 ./Oblet-0.9.4-linux-x86_64.AppImage
 
 ### 10.1 首版发布最小出口
 
-现已在 `.github/workflows/release.yml` 增加独立 `linux` job。推送 `v*` 标签时，Linux 与 Windows/Android 并行构建并上传到同一个 Release，不改变既有两个 job 的构建与上传路径。Linux 使用 Ubuntu 22.04 和 Node 24，发布 AppImage 及其 `.sha256`；`stage:latest` 也会下载、校验并整理这两个资产。
+现已在 `.github/workflows/release.yml` 增加独立 `linux` job。推送 `v*` 标签时，Linux 与 Windows/Android 并行构建并上传到同一个 Release，不改变既有两个 job 的构建与上传路径。Linux 使用 Ubuntu 22.04 和 Node 24，从同一次构建产出完整 AppImage 和 Arch 原生 tar.gz，分别生成并校验 `.sha256`；`stage:latest` 也会下载、校验并整理这 4 个资产。
 
-建议至少发布：
+发布资产：
 
 ```text
 Oblet-x.y.z-linux-x86_64.AppImage
 Oblet-x.y.z-linux-x86_64.AppImage.sha256
+Oblet-x.y.z-linux-x86_64.tar.gz
+Oblet-x.y.z-linux-x86_64.tar.gz.sha256
 ```
 
-现有 `.github/collect-licenses.mjs` 只遍历 npm 生产依赖。AppImage 还包含 Rust 依赖及打包进去的 GTK/WebKit 等本地库，不能把现有 `licenses/` 直接视为完整许可清单。公开发布前应补充：
+完整 AppImage 自带 WebKitGTK/GTK 运行时，适合未安装相应开发库的 x86_64 发行版；Arch 原生 tar.gz 直接链接系统的 `webkit2gtk-4.1`，体积约 8MB，内含原生二进制、桌面入口、MIME、图标、安装/卸载脚本、项目 GPL-3.0 和 npm 生产依赖许可。
+
+现有 `.github/collect-licenses.mjs` 只遍历 npm 生产依赖。Rust 依赖及 AppImage 打包进去的 GTK/WebKit 等本地库，不能把生成的 `licenses/` 直接视为完整许可清单。公开发布前仍应补充：
 
 - Cargo 依赖许可清单。
 - 被打包原生库对应发行版的 copyright/notice。
@@ -591,26 +595,37 @@ AppImage 每个文件只携带一种架构。ARM64 需独立产物。Tauri 使�
 
 ### 13.1 最终交付
 
-- 发布命名产物：`src-tauri/target/release/bundle/appimage/Oblet-0.9.4-linux-x86_64.AppImage`。
-- SHA-256：`e17936761f6814d89503c35137133ce5638fd2bc8d69b84df912a65c11837ba6`。
-- 校验文件：同目录下的 `Oblet-0.9.4-linux-x86_64.AppImage.sha256`。
-- 产物为 x86_64 可执行 AppImage；直接 FUSE 启动和 `--appimage-extract-and-run` 均已通过。
+**完整 AppImage（0.10.0）**
+
+- 本机构建源：`src-tauri/target/release/bundle/appimage/Oblet_0.10.0_amd64.AppImage`；发布命名件：`release/Oblet-0.10.0-linux-x86_64.AppImage`。
+- 大小：113,383,928 字节；SHA-256：`429b865d758092fb9153bfbeaafcbba0e8a321059fbd2961f03f11a8e43190a0`。
+- 校验文件：`Oblet-0.10.0-linux-x86_64.AppImage.sha256`。
+- 产物为 x86_64 可执行 AppImage，自带 WebKitGTK/GTK 运行时；0.10.0 重新构建后直接 FUSE 带文件启动回归通过，无警告。
+
+**Arch 原生 tar.gz（0.10.0）**
+
+- 产物：`release/Oblet-0.10.0-linux-x86_64.tar.gz`。
+- 大小：8,191,356 字节；SHA-256：`1174f262e55dbd80ba33f2e22bb975049ea1a92677dc05d1ec3176768aa89d1b`。
+- 校验文件：`Oblet-0.10.0-linux-x86_64.tar.gz.sha256`。
+- 内含 `usr/bin/oblet`、原生桌面入口、Markdown MIME、32/128/256 图标、安装/卸载脚本、`README.md`、项目 GPL-3.0、npm 生产依赖许可；`ldd` 确认直接链接系统的 `webkit2gtk-4.1`、`gtk-3` 和 `javascriptcoregtk-4.1`，无缺失库。
+- 在隔离 HOME/XDG 下完成解包带文件启动、用户级安装、桌面入口与默认关联校验、安装后稳定路径启动、卸载清理和文档/设置保留测试。
+
+两种产物及 SHA-256 已放在 `~/Desktop/APPLICATIONS/` 供最终检查。
 
 本机用户级安装与卸载不需要 root：
 
 ```bash
-packaging/linux/install-desktop.sh \
-  src-tauri/target/release/bundle/appimage/Oblet-0.9.4-linux-x86_64.AppImage
+packaging/linux/install-desktop.sh <AppImage路径或解压后的原生包目录>
 packaging/linux/uninstall-desktop.sh
 ```
 
-安装脚本把 AppImage 放到 `$XDG_DATA_HOME/oblet/Oblet.AppImage`，安装图标、`.desktop` 和 MIME 定义，并把 Markdown 默认入口指向稳定的 AppImage 路径。卸载保留文档和设置。
+安装脚本按类型把 `Oblet.AppImage` 或 `oblet` 放到 `$XDG_DATA_HOME/oblet/`，安装图标、`.desktop` 和 MIME 定义，并把 Markdown 默认入口指向稳定的用户级可执行路径；切换格式时清理旧格式文件。卸载清理 AppImage、原生二进制、入口、图标和 MIME，但保留文档和设置。
 
 ### 13.2 实测矩阵
 
 | 类别 | 本机实测结果 |
 | --- | --- |
-| 构建 | `npm ci`、前端生产构建、`cargo fmt --check`、`cargo check --all-targets`、7 项 Rust 测试和 AppImage 构建均通过 |
+| 构建 | 前端生产构建、`cargo fmt --check`、7 项 Rust 测试、0.10.0 AppImage 和原生 tar 打包均通过 |
 | 依赖安全 | DOMPurify 3.5.1、Vite 8.3.7、semver 7.8.6 已修复对应高危、严重和中危公告；`npm audit` 仅剩 KaTeX 链 4 个低危项，未使用会升级编辑器的 `--force` |
 | 首启与回退 | 全新隔离 HOME/XDG 下无参数进入欢迎页；带文件直接进入编辑器；`--appimage-extract-and-run` 同样进入欢迎页，无白屏或永久 splash |
 | 启动与单实例 | 一次 agent-seat 冷启动到首窗约 3.49 秒；第二次带文件启动约 275ms 后退出，原窗口 PID 不变并打开新文件 |
@@ -628,6 +643,10 @@ packaging/linux/uninstall-desktop.sh
 | 安装 | 32/128/256 图标、HiDPI 256px 来源、MIME XML、桌面校验和原子替换通过；重复安装不覆盖设置 |
 | 卸载：无先前默认 | 删除 AppImage、入口、图标和 MIME，清除会失效的 Oblet 默认项，保留 `settings.json` 与文档 |
 | 卸载：有先前默认 | 模拟先前默认 `org.gnome.Nautilus.desktop`，安装后记录、卸载后精确恢复该默认值 |
+| 原生包运行 | 0.10.0 tar 解包后带中文文件直接启动进入运行状态；使用安装后的 `$XDG_DATA_HOME/oblet/oblet` 再次启动通过 |
+| 原生包集成 | 隔离 HOME/XDG 下 `install-desktop.sh <目录>` 安装原生二进制、三类图标、MIME 和 `Exec="…/oblet" %F`；`desktop-file-validate` 与 `xdg-mime query default text/markdown` 通过 |
+| 原生包切换卸载 | 重新安装时清理旧 `Oblet.AppImage`；卸载删除原生二进制、入口、图标和 MIME，保留设置哨兵文件与文档 |
+| 0.10.0 回归 | 最终 AppImage 与原生包 SHA-256 校验通过；0.10.0 AppImage 隔离带文件启动无警告 |
 | 清理 | 所有验收窗口和临时 `ydotoold` 均已关闭，无残留 Oblet、Nautilus 或输入守护进程 |
 
 ### 13.3 本机证据与边界
@@ -646,7 +665,7 @@ packaging/linux/uninstall-desktop.sh
 └── exports/Linux-Acceptance.pdf
 ```
 
-本轮通过的是本请求收窄后的 Arch/niri/Wayland 首版范围，不把第 9 节所有候选项都声明为已回归。其他发行版、ARM、自动更新、公开发布许可清单和完整测试矩阵仍按后续路线处理。Tauri 对 `com.oblet.app` 以 `.app` 结尾的 bundler 警告暂未改动，避免无必要地迁移既有配置目录。
+本轮通过的是本请求收窄后的 Arch/niri/Wayland 首版范围，不把第 9 节所有候选项都声明为已回归。完整功能与主题截图证据来自 0.9.4 功能基线，0.10.0 重新构建后补做启动回归和原生包完整链路验收。其他发行版、ARM、自动更新、公开发布许可清单和完整测试矩阵仍按后续路线处理。Tauri 对 `com.oblet.app` 以 `.app` 结尾的 bundler 警告暂未改动，避免无必要地迁移既有配置目录。
 
 ## 参考资料
 

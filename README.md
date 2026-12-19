@@ -69,13 +69,14 @@
 
 ### Linux（x86_64）
 
-首版已在 Arch Linux rolling + niri/Wayland 完成本机验收，其他发行版和架构暂不承诺兼容。版本标签触发 CI 时，AppImage 与 SHA-256 会和 Windows、Android 资产一起上传到同一 Release。
+自 0.10.0 起提供 Linux x86_64 发行包，已在 Arch Linux rolling + niri/Wayland 完成本机验收，其他发行版和架构暂不承诺兼容。版本标签触发 CI 时，完整 AppImage、Arch 原生 tar.gz 及各自 SHA-256 会和 Windows、Android 资产一起上传到同一 Release。
 
-1. 下载 `Oblet-x.y.z-linux-x86_64.AppImage`，执行 `chmod +x Oblet-x.y.z-linux-x86_64.AppImage` 后即可直接运行
-2. 需要应用菜单图标和 Markdown 默认关联时，在仓库根目录执行 `packaging/linux/install-desktop.sh /path/to/Oblet.AppImage`；对应卸载脚本为 `packaging/linux/uninstall-desktop.sh`
-3. 在 AppImage 同级创建 `Oblet-x.y.z-linux-x86_64.AppImage.config` 目录，可启用 portable config；卸载桌面集成不会删除文档和设置
+1. **完整 AppImage（任意 x86_64 发行版）**：下载 `Oblet-x.y.z-linux-x86_64.AppImage`，执行 `chmod +x Oblet-x.y.z-linux-x86_64.AppImage` 后即可直接运行；无 FUSE 环境可追加 `--appimage-extract-and-run`
+2. **Arch 原生 tar.gz（体积约 8MB）**：在 Arch 上安装官方源依赖 `sudo pacman -S webkit2gtk-4.1 gtk3 librsvg`，下载 `Oblet-x.y.z-linux-x86_64.tar.gz` 并解压。可直接运行 `./usr/bin/oblet`，或在解压目录执行 `./install-desktop.sh .` 安装到用户目录；复用系统 WebKitGTK 可避免 AppImage 自带的约 100MB 运行时
+3. **桌面集成**：AppImage 可在仓库根目录执行 `packaging/linux/install-desktop.sh /path/to/Oblet.AppImage`；对应卸载脚本为 `packaging/linux/uninstall-desktop.sh`。原生包解压目录内也附带同名脚本，桌面集成不会删除文档和设置
+4. **Portable config**：在 AppImage 同级创建 `Oblet-x.y.z-linux-x86_64.AppImage.config` 目录即可启用；原生包默认使用 XDG 设置
 
-无 FUSE 环境可追加 `--appimage-extract-and-run` 启动。详细构建、适配与验收记录见 `docs/Oblet-Linux-AppImage-适配调研.md`。
+详细构建、适配与验收记录见 `docs/Oblet-Linux-AppImage-适配调研.md`。
 
 ### Android
 
@@ -94,6 +95,7 @@ npm install
 npm run tauri dev     # 桌面开发模式（热重载）
 npm run tauri build   # 按当前平台构建桌面包
 npm run tauri build -- --bundles appimage   # Linux x86_64 AppImage
+packaging/linux/pack-native.sh              # Linux x86_64 Arch 原生 tar.gz
 ```
 
 Android 端（需要 Android SDK + NDK，不锁版本、装最新即可，详见 `docs/android-dev-setup.md`）：

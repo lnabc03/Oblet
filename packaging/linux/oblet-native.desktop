@@ -1,0 +1,10 @@
+[Desktop Entry]
+Categories=Utility;
+Comment=轻量独立的 Markdown 编辑器
+Exec=oblet %F
+StartupWMClass=oblet
+Icon=oblet
+Name=Oblet
+Terminal=false
+Type=Application
+MimeType=text/markdown;

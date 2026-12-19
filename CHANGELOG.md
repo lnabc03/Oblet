@@ -2,19 +2,31 @@
 
 本文件记录 Oblet 各版本变更，遵循[语义化版本](https://semver.org/lang/zh-CN/)。自 v0.4.2 起正式维护。
 
+## [0.10.0] - 2026-12-19
+
+### 新增
+- **Linux x86_64 AppImage**：自包含 WebKitGTK/GTK 运行时，支持 XDG 设置与 AppImage portable config，附带用户级桌面入口、MIME、图标安装/卸载脚本，已在 Arch Linux rolling + niri/Wayland 完成功能与外观验收。
+- **Arch Linux x86_64 原生 tar.gz**：复用系统 `webkit2gtk-4.1`、体积约 8MB，内含原生二进制、用户级桌面集成脚本和许可文件；与完整 AppImage 同时构建和发布。
+
+### 变更
+- 推送 `v*` 标签时，Linux CI 与 Windows、Android 并行构建并上传同一 GitHub Release，`stage:latest` 同步整理 Linux 两种产物及 SHA-256。
+- 安全更新 DOMPurify 3.5.1、Vite 8.3.7 和 semver 7.8.6，保持 Milkdown/Crepe 7.23 不变。
+
+### 修复
+- Linux 设置改用 XDG 配置目录，不再写入只读 AppImage 挂载目录。
+- Linux 文件监听和标签路径保留大小写，仅大小写重命名可用，命令行打开扩展名与文件对话框一致。
+- Linux 桌面中文默认字体链加入 `Noto Serif CJK SC`，等宽字体加入 `monospace` 兜底；新建目录提示改为“用户文档目录”。
+
 ## [0.9.4] - 2026-12-02
 
 ### 新增
 - **可选 Pele 图表引擎**：设置中可在 Mermaid 与 Pele 间切换，默认仍使用 Mermaid；Pele 采用懒加载并通过 CSS 变量跟随主题，带自定义 Mermaid `init` 或 frontmatter `config` 的图自动回退 Mermaid。
-- **Linux x86_64 AppImage**：复用完整编辑器与 6 套主题，支持 XDG 设置和 AppImage portable config；附带用户级桌面入口、MIME、图标安装/卸载脚本，已在 Arch Linux rolling + niri/Wayland 完成功能与外观验收；标签 CI 与 Windows、Android 同步发布。
 
 ### 变更
 - 图表引擎选项名称精简为「Mermaid」「Pele」。
-- 安全更新 DOMPurify 3.5.1、Vite 8.3.7 和 semver 7.8.6，保持 Milkdown/Crepe 7.23 不变。
 
 ### 修复
 - 双击 `.md` 冷启动 Oblet 时，文件现在会正确写入「最近打开」。
-- Linux 设置不再写入只读 AppImage 挂载目录；文件监听和标签路径保留大小写，仅大小写重命名可用，命令行打开扩展名与文件对话框一致。
 
 ## [0.9.3] - 2026-11-12
 
