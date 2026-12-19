@@ -6,7 +6,7 @@
 
 ### 新增
 - **可选 Pele 图表引擎**：设置中可在 Mermaid 与 Pele 间切换，默认仍使用 Mermaid；Pele 采用懒加载并通过 CSS 变量跟随主题，带自定义 Mermaid `init` 或 frontmatter `config` 的图自动回退 Mermaid。
-- **Linux x86_64 AppImage**：复用完整编辑器与 6 套主题，支持 XDG 设置和 AppImage portable config；附带用户级桌面入口、MIME、图标安装/卸载脚本，已在 Arch Linux rolling + niri/Wayland 完成功能与外观验收。
+- **Linux x86_64 AppImage**：复用完整编辑器与 6 套主题，支持 XDG 设置和 AppImage portable config；附带用户级桌面入口、MIME、图标安装/卸载脚本，已在 Arch Linux rolling + niri/Wayland 完成功能与外观验收；标签 CI 与 Windows、Android 同步发布。
 
 ### 变更
 - 图表引擎选项名称精简为「Mermaid」「Pele」。

@@ -1,5 +1,5 @@
-# tag 触发（v*）：Windows 构建 → 绿色 zip + 单 exe；Ubuntu 构建 → 安卓 arm64 APK
-# 三个发行物全部上传到 GitHub Release
+# tag 触发（v*）：Windows 绿色 zip + 单 exe、Linux x86_64 AppImage、Android arm64 APK
+# 各平台发行物全部上传到同一个 GitHub Release
 # 缓存：sccache（Rust 编译单元级） + rust-cache（依赖 registry/target） + npm cache
 name: Release
 
@@ -70,6 +70,97 @@ jobs:
             release/Oblet-*-win-x64.zip
             release/Oblet-*-win-x64.exe
           body_path: release/release-notes.md
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  # Linux x86_64 AppImage：Ubuntu 22.04 控制 glibc 基线，产物与 Windows/Android 同 tag 发布
+  linux:
+    runs-on: ubuntu-22.04
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
+      # CI 无 FUSE 时也能运行 linuxdeploy/appimagetool；只影响构建工具，不写入产物
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Rust cache (registry + target)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          cache-all-crates: true
+          key: linux-x86_64
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            ca-certificates \
+            curl \
+            desktop-file-utils \
+            file \
+            libayatana-appindicator3-dev \
+            libfuse2 \
+            libgtk-3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            patchelf \
+            pkg-config \
+            shared-mime-info
+
+      - run: npm ci
+
+      - name: Build x86_64 AppImage
+        run: npm run tauri build -- --bundles appimage
+
+      - name: Verify and stage AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER=$(node -p "JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version")
+          BUNDLE_DIR=src-tauri/target/release/bundle/appimage
+          SOURCE="$BUNDLE_DIR/Oblet_${VER}_amd64.AppImage"
+          BASE="Oblet-${VER}-linux-x86_64.AppImage"
+          OUT="release/$BASE"
+          test -x "$SOURCE"
+          desktop-file-validate "$BUNDLE_DIR/Oblet.AppDir/Oblet.desktop"
+          grep -q '^Exec=oblet %F$' "$BUNDLE_DIR/Oblet.AppDir/Oblet.desktop"
+          test -s "$BUNDLE_DIR/Oblet.AppDir/usr/share/mime/packages/oblet-markdown.xml"
+          MISSING=$(ldd "$BUNDLE_DIR/Oblet.AppDir/usr/bin/oblet" | grep 'not found' || true)
+          if [[ -n "$MISSING" ]]; then
+            printf 'Missing AppImage libraries:\n%s\n' "$MISSING" >&2
+            exit 1
+          fi
+          mkdir -p release
+          install -m 0755 "$SOURCE" "$OUT"
+          (
+            cd release
+            sha256sum "$BASE" > "$BASE.sha256"
+            sha256sum -c "$BASE.sha256"
+          )
+          file "$OUT"
+
+      - name: Upload AppImage to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/Oblet-*-linux-x86_64.AppImage
+            release/Oblet-*-linux-x86_64.AppImage.sha256
           token: ${{ secrets.GITHUB_TOKEN }}
 
   # 安卓 arm64 APK：gen/android 工程已入库，ubuntu-latest 预装 Android SDK

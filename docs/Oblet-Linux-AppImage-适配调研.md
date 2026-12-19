@@ -515,7 +515,7 @@ WEBKIT_DISABLE_COMPOSITING_MODE=1 ./Oblet-0.9.4-linux-x86_64.AppImage
 
 ### 10.1 首版发布最小出口
 
-当前需求只需本机通过，不必先改 CI。若要把 AppImage 上传到 GitHub Release，再增加独立 Linux job，避免影响现有 Windows/Android job。
+现已在 `.github/workflows/release.yml` 增加独立 `linux` job。推送 `v*` 标签时，Linux 与 Windows/Android 并行构建并上传到同一个 Release，不改变既有两个 job 的构建与上传路径。Linux 使用 Ubuntu 22.04 和 Node 24，发布 AppImage 及其 `.sha256`；`stage:latest` 也会下载、校验并整理这两个资产。
 
 建议至少发布：
 
@@ -549,9 +549,9 @@ Tauri v2 updater 支持 Linux AppImage，要求：
 
 ### 11.1 构建基线
 
-Tauri 官方建议在最旧目标系统上构建，因为它同时需要 WebKitGTK 4.1 和足够旧的 glibc。Ubuntu 22.04 或 Debian 12 是官方示例。若未来以 Ubuntu 22.04 为基线，应明确其 glibc 2.35 下限，而不是声称“所有 Linux”。
+Tauri 官方建议在最旧目标系统上构建，因为它同时需要 WebKitGTK 4.1 和足够旧的 glibc。Ubuntu 22.04 或 Debian 12 是官方示例。CI 正式产物以 Ubuntu 22.04 为基线，应明确其 glibc 2.35 下限，而不是声称“所有 Linux”。
 
-当前 Arch rolling 构建产物适合本次本机目标，不应直接当成老发行版兼容构建。
+本机 Arch rolling 构建产物用于本次本机验收，不应直接当成老发行版兼容构建；后续标签 Release 的 Linux 资产由上述 CI 基线生成。
 
 ### 11.2 测试矩阵
 

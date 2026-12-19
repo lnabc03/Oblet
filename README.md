@@ -69,7 +69,7 @@
 
 ### Linux（x86_64）
 
-首版已在 Arch Linux rolling + niri/Wayland 完成本机验收，其他发行版和架构暂不承诺兼容。
+首版已在 Arch Linux rolling + niri/Wayland 完成本机验收，其他发行版和架构暂不承诺兼容。版本标签触发 CI 时，AppImage 与 SHA-256 会和 Windows、Android 资产一起上传到同一 Release。
 
 1. 下载 `Oblet-x.y.z-linux-x86_64.AppImage`，执行 `chmod +x Oblet-x.y.z-linux-x86_64.AppImage` 后即可直接运行
 2. 需要应用菜单图标和 Markdown 默认关联时，在仓库根目录执行 `packaging/linux/install-desktop.sh /path/to/Oblet.AppImage`；对应卸载脚本为 `packaging/linux/uninstall-desktop.sh`

@@ -21,8 +21,11 @@ const version = JSON.parse(
 ).version;
 const zipName = `Oblet-${version}-win-x64.zip`;
 const apkName = `Oblet-${version}-android-arm64.apk`;
+const appImageName = `Oblet-${version}-linux-x86_64.AppImage`;
+const appImageShaName = `${appImageName}.sha256`;
 const desktopTarget = join(releaseDir, "Oblet-latest-win-x64");
 const androidTarget = join(releaseDir, "Oblet-latest-android-arm64");
+const linuxTarget = join(releaseDir, "Oblet-latest-linux-x86_64");
 const work = mkdtempSync(join(releaseDir, ".stage-latest-"));
 
 function run(command, args) {
@@ -62,20 +65,26 @@ try {
   const download = join(work, "download");
   const desktopNext = join(work, "win-x64");
   const androidNext = join(work, "android-arm64");
+  const linuxNext = join(work, "linux-x86_64");
   mkdirSync(download, { recursive: true });
   mkdirSync(desktopNext, { recursive: true });
   mkdirSync(androidNext, { recursive: true });
+  mkdirSync(linuxNext, { recursive: true });
 
   run("gh", [
     "release", "download", `v${version}`,
     "--pattern", zipName,
     "--pattern", apkName,
+    "--pattern", appImageName,
+    "--pattern", appImageShaName,
     "--clobber",
     "--dir", download,
   ]);
 
   const zipPath = join(download, zipName);
   const apkPath = join(download, apkName);
+  const appImagePath = join(download, appImageName);
+  const appImageShaPath = join(download, appImageShaName);
   execFileSync("powershell", [
     "-NoProfile",
     "-Command",
@@ -91,11 +100,28 @@ try {
     throw new Error("安卓 APK 拷贝哈希不一致");
   }
 
+  if (!existsSync(appImagePath) || statSync(appImagePath).size === 0) {
+    throw new Error("Release 中缺少有效的 Linux AppImage");
+  }
+  const expectedAppImageSha = readFileSync(appImageShaPath, "utf8").trim().split(/\s+/)[0];
+  const actualAppImageSha = sha256(appImagePath);
+  if (actualAppImageSha !== expectedAppImageSha) {
+    throw new Error("Linux AppImage 与 Release 中的 SHA-256 不一致");
+  }
+  copyFileSync(appImagePath, join(linuxNext, appImageName));
+  copyFileSync(appImageShaPath, join(linuxNext, appImageShaName));
+  if (actualAppImageSha !== sha256(join(linuxNext, appImageName))) {
+    throw new Error("Linux AppImage 拷贝哈希不一致");
+  }
+
   syncDirectory(desktopNext, desktopTarget);
   syncDirectory(androidNext, androidTarget, true);
+  syncDirectory(linuxNext, linuxTarget, true);
   console.log(`desktop -> ${desktopTarget}`);
   console.log(`android -> ${join(androidTarget, apkName)}`);
   console.log(`android sha256 -> ${sha256(join(androidTarget, apkName))}`);
+  console.log(`linux -> ${join(linuxTarget, appImageName)}`);
+  console.log(`linux sha256 -> ${sha256(join(linuxTarget, appImageName))}`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
