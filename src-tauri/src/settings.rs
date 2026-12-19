@@ -1,9 +1,9 @@
-// 设置持久化：桌面 = ./data/settings.json（exe 同级，绿色版）；移动端 = app 私有数据目录
+// 设置持久化：Windows/macOS = exe 同级 data/；Linux = XDG 配置目录；移动端 = app 私有数据目录
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 use tauri::AppHandle;
-#[cfg(mobile)]
+#[cfg(any(mobile, target_os = "linux"))]
 use tauri::Manager;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -78,14 +78,18 @@ pub struct Settings {
     pub editor: EditorSetting,
 }
 
-// 桌面：exe 同级 data/（绿色版核心设计）；移动端：app 私有数据目录（/data/data/<id>/files）
-#[cfg(desktop)]
+// Windows/macOS：exe 同级 data/（绿色版核心设计）
+#[cfg(all(desktop, not(target_os = "linux")))]
 fn data_dir(_app: &AppHandle) -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    Ok(exe
-        .parent()
-        .ok_or("无法定位 exe 目录")?
-        .join("data"))
+    Ok(exe.parent().ok_or("无法定位 exe 目录")?.join("data"))
+}
+
+// Linux：AppImage 挂载目录只读，使用 XDG 配置目录。
+// AppImage portable mode 会通过 XDG_CONFIG_HOME 重定向到同名 .config 目录。
+#[cfg(target_os = "linux")]
+fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_config_dir().map_err(|e| e.to_string())
 }
 
 #[cfg(mobile)]
@@ -107,7 +111,7 @@ pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
         let s = Settings {
             version: Some(1),
             editor: EditorSetting {
-                auto_save: None,       // None = 默认开启
+                auto_save: None, // None = 默认开启
                 show_active_block: None,
                 show_author: None,
                 ..Default::default()

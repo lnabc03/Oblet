@@ -1,9 +1,9 @@
 # Oblet
 
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20%C2%B7%20Android-0078D4)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20%C2%B7%20Linux%20x86__64%20%C2%B7%20Android-0078D4)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
 
-轻量、快速的独立 Markdown 编辑器（Windows / Android）。双击 `.md` 即开即编辑，支持单窗口多标签页，不需要库（vault）、登录或联网，不收集任何数据。
+轻量、快速的独立 Markdown 编辑器（Windows / Linux / Android）。双击 `.md` 即开即编辑，支持单窗口多标签页，不需要库（vault）、登录或联网，不收集任何数据。
 
 内置 6 款白名单复刻主题，均支持深色 / 浅色 / 跟随系统。第一原则是**序列化保真**：保存不对 Markdown 原文做侵入性修改，与 Obsidian 双向编辑同一文件无损。
 
@@ -39,7 +39,7 @@
 - 外部变更：自动重载；有未保存内容时提示，绝不静默覆盖
 - 只读保护：非 UTF-8 文件只读打开，不乱码写回
 - 导出：保存至 Obsidian Vault，或导出为 PDF（桌面端）
-- 绿色便携：ZIP 解压即用或单 exe 运行，设置存于 exe 同级 `data/settings.json`
+- 绿色便携：Windows ZIP 解压或单 exe 运行时设置存于 exe 同级 `data/settings.json`；Linux 默认使用 XDG 配置目录，可通过同名 `.AppImage.config` 携带设置
 
 ### Android 端
 
@@ -67,6 +67,16 @@
 
 首次运行若出现 SmartScreen 提示，点击「更多信息」→「仍要运行」。这是因为 exe 没有付费代码签名证书，也可自行构建验证。
 
+### Linux（x86_64）
+
+首版已在 Arch Linux rolling + niri/Wayland 完成本机验收，其他发行版和架构暂不承诺兼容。
+
+1. 下载 `Oblet-x.y.z-linux-x86_64.AppImage`，执行 `chmod +x Oblet-x.y.z-linux-x86_64.AppImage` 后即可直接运行
+2. 需要应用菜单图标和 Markdown 默认关联时，在仓库根目录执行 `packaging/linux/install-desktop.sh /path/to/Oblet.AppImage`；对应卸载脚本为 `packaging/linux/uninstall-desktop.sh`
+3. 在 AppImage 同级创建 `Oblet-x.y.z-linux-x86_64.AppImage.config` 目录，可启用 portable config；卸载桌面集成不会删除文档和设置
+
+无 FUSE 环境可追加 `--appimage-extract-and-run` 启动。详细构建、适配与验收记录见 `docs/Oblet-Linux-AppImage-适配调研.md`。
+
 ### Android
 
 系统要求：Android 11+（arm64）。
@@ -82,7 +92,8 @@ APK 使用 CI 现场生成的 debug 密钥签名。覆盖安装若提示签名�
 ```bash
 npm install
 npm run tauri dev     # 桌面开发模式（热重载）
-npm run tauri build   # 产出 src-tauri/target/release/oblet.exe
+npm run tauri build   # 按当前平台构建桌面包
+npm run tauri build -- --bundles appimage   # Linux x86_64 AppImage
 ```
 
 Android 端（需要 Android SDK + NDK，不锁版本、装最新即可，详见 `docs/android-dev-setup.md`）：

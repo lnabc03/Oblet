@@ -2,9 +2,9 @@ mod commands;
 mod settings;
 mod state;
 
-use state::AppState;
 #[cfg(desktop)]
 use notify::EventKind;
+use state::AppState;
 #[cfg(desktop)]
 use state::{fnv1a, window_label_for};
 #[cfg(desktop)]
@@ -19,7 +19,9 @@ const MD_ICON_BYTES: &[u8] = include_bytes!("../icons/md.ico");
 /// 首次启动时将内嵌的 md.ico 释放到 exe 同级目录
 #[cfg(windows)]
 fn ensure_md_icon() {
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
     let Some(dir) = exe.parent() else { return };
     let dest = dir.join("md.ico");
     if !dest.exists() {
@@ -27,24 +29,12 @@ fn ensure_md_icon() {
     }
 }
 
-/// 从 exe 同级 data/settings.json 读取 allow_multi_window 设置
+/// 通过设置模块读取 allow_multi_window，避免 AppImage 下出现第二份路径规则。
 #[cfg(desktop)]
-fn read_allow_multi_window() -> bool {
-    let exe = std::env::current_exe().ok();
-    let path = exe.and_then(|p| {
-        Some(p.parent()?.join("data").join("settings.json"))
-    });
-    let path = match path {
-        Some(p) if p.exists() => p,
-        _ => return false, // 首次运行无设置文件，默认单窗口
-    };
-    let text = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(_) => return false,
-    };
-    // 简单解析：找 "allow_multi_window":true（不做完整 JSON 解析，避免引入 serde 依赖到主模块）
-    text.contains("\"allow_multi_window\": true")
-        || text.contains("\"allow_multi_window\":true")
+fn read_allow_multi_window(app: &AppHandle) -> bool {
+    settings::get_settings(app.clone())
+        .map(|s| s.editor.allow_multi_window.unwrap_or(false))
+        .unwrap_or(false)
 }
 
 /// 打开文件对应窗口；已打开则聚焦。
@@ -80,7 +70,7 @@ fn open_or_focus(app: &AppHandle, path: &str) {
     }
 
     // 多窗口=关（默认）→ 加到前台窗口的 tab 列表中
-    if !read_allow_multi_window() {
+    if !read_allow_multi_window(app) {
         // 找前台窗口：优先聚焦窗口，其次第一个有登记的窗口
         let target = app
             .webview_windows()
@@ -110,8 +100,8 @@ fn open_or_focus(app: &AppHandle, path: &str) {
     match WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .title(format!("Oblet - {title}"))
         .inner_size(960.0, 720.0)
-        // 透明窗口：毛玻璃（Mica/Acrylic）的前提；CSS 背景不透明时与之前视觉一致
-        .transparent(true)
+        // Windows/macOS 保留透明窗口；Linux 首版使用不透明窗口规避合成器差异。
+        .transparent(!cfg!(target_os = "linux"))
         // 初始隐藏：透明窗口在 WebView2 就绪到首帧 paint 之间会白屏/透屏，
         // 前端 splash 画好一帧后调 show() 揭窗（main.ts 双 rAF）
         .visible(false)
@@ -138,7 +128,7 @@ fn open_or_focus(app: &AppHandle, path: &str) {
 #[cfg(desktop)]
 fn md_arg_from(argv: &[String], cwd: &str) -> Option<String> {
     argv.iter().skip(1).find_map(|arg| {
-        if !arg.to_lowercase().ends_with(".md") {
+        if !is_markdown_arg(arg) {
             return None;
         }
         let p = PathBuf::from(arg);
@@ -149,6 +139,14 @@ fn md_arg_from(argv: &[String], cwd: &str) -> Option<String> {
         };
         Some(abs.to_string_lossy().to_string())
     })
+}
+
+#[cfg(desktop)]
+fn is_markdown_arg(arg: &str) -> bool {
+    let lower = arg.to_lowercase();
+    [".md", ".markdown", ".mdown", ".mkd"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
 }
 
 /// 从命令行参数提取 --new 后的目标目录（右键「新建 Markdown 文档」经 %V 传入）
@@ -171,77 +169,70 @@ fn new_dir_arg_from(argv: &[String]) -> Option<String> {
 fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // 文件监听器：外部变更（如 Obsidian 保存）→ 通知对应窗口重载
     let handle = app.handle().clone();
-    match notify::recommended_watcher(
-        move |res: Result<notify::Event, notify::Error>| {
-            let Ok(event) = res else { return };
-            if !matches!(
-                event.kind,
-                EventKind::Modify(_) | EventKind::Create(_) | EventKind::Remove(_)
-            ) {
-                return;
-            }
-            // 编辑器保存常伴随一串事件，稍作去抖再读盘
-            std::thread::sleep(std::time::Duration::from_millis(100));
+    match notify::recommended_watcher(move |res: Result<notify::Event, notify::Error>| {
+        let Ok(event) = res else { return };
+        if !matches!(
+            event.kind,
+            EventKind::Modify(_) | EventKind::Create(_) | EventKind::Remove(_)
+        ) {
+            return;
+        }
+        // 编辑器保存常伴随一串事件，稍作去抖再读盘
+        std::thread::sleep(std::time::Duration::from_millis(100));
 
-            let norm = |p: &Path| {
-                p.to_string_lossy()
-                    .trim_start_matches(r"\\?\")
-                    .replace('/', "\\")
-                    .to_lowercase()
-            };
-            let state = handle.state::<AppState>();
-            let watched: Vec<(String, Vec<PathBuf>)> = state
-                .watched
-                .lock()
-                .unwrap()
+        let norm = |p: &Path| state::canonical_key(&p.to_string_lossy());
+        let state = handle.state::<AppState>();
+        let watched: Vec<(String, Vec<PathBuf>)> = state
+            .watched
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, dirs)| (k.clone(), dirs.iter().cloned().collect()))
+            .collect();
+
+        for (label, dirs) in watched {
+            // 事件路径是否命中该窗口监听的任一目录
+            if !event
+                .paths
                 .iter()
-                .map(|(k, dirs)| (k.clone(), dirs.iter().cloned().collect()))
-                .collect();
-
-            for (label, dirs) in watched {
-                // 事件路径是否命中该窗口监听的任一目录
-                if !event.paths.iter().any(|ep| {
-                    dirs.iter().any(|d| {
-                        ep.starts_with(d)
-                    })
-                }) {
-                    continue;
-                }
-                // 检查事件中涉及的 .md 文件是否在该窗口的 tab 列表中
-                let windows = state.windows.lock().unwrap();
-                let tab_paths: Vec<String> = windows
-                    .get(&label)
-                    .map(|(tabs, _)| tabs.clone())
-                    .unwrap_or_default();
-                drop(windows);
-                // 找到受影响的 tab 文件（事件路径与该 tab 路径匹配）
-                let affected: Vec<&String> = tab_paths
-                    .iter()
-                    .filter(|tp| {
-                        let norm_tp = norm(&PathBuf::from(tp));
-                        event.paths.iter().any(|ep| norm(ep) == norm_tp)
-                    })
-                    .collect();
-                if affected.is_empty() {
-                    continue;
-                }
-                // 检查哈希过滤：所有受影响的文件哈希都与记录一致则跳过
-                let all_stale = affected.iter().all(|tp| {
-                    if let Ok(bytes) = std::fs::read(tp) {
-                        state.is_stale_hash(tp, fnv1a(&bytes))
-                    } else {
-                        false // 读不到 = 真被删，放行
-                    }
-                });
-                if all_stale {
-                    continue;
-                }
-                if let Some(win) = handle.get_webview_window(&label) {
-                    let _ = win.emit(&format!("file-changed:{label}"), ());
-                }
+                .any(|ep| dirs.iter().any(|d| ep.starts_with(d)))
+            {
+                continue;
             }
-        },
-    ) {
+            // 检查事件中涉及的 .md 文件是否在该窗口的 tab 列表中
+            let windows = state.windows.lock().unwrap();
+            let tab_paths: Vec<String> = windows
+                .get(&label)
+                .map(|(tabs, _)| tabs.clone())
+                .unwrap_or_default();
+            drop(windows);
+            // 找到受影响的 tab 文件（事件路径与该 tab 路径匹配）
+            let affected: Vec<&String> = tab_paths
+                .iter()
+                .filter(|tp| {
+                    let norm_tp = norm(&PathBuf::from(tp));
+                    event.paths.iter().any(|ep| norm(ep) == norm_tp)
+                })
+                .collect();
+            if affected.is_empty() {
+                continue;
+            }
+            // 检查哈希过滤：所有受影响的文件哈希都与记录一致则跳过
+            let all_stale = affected.iter().all(|tp| {
+                if let Ok(bytes) = std::fs::read(tp) {
+                    state.is_stale_hash(tp, fnv1a(&bytes))
+                } else {
+                    false // 读不到 = 真被删，放行
+                }
+            });
+            if all_stale {
+                continue;
+            }
+            if let Some(win) = handle.get_webview_window(&label) {
+                let _ = win.emit(&format!("file-changed:{label}"), ());
+            }
+        }
+    }) {
         Ok(w) => {
             *app.state::<AppState>().watcher.lock().unwrap() = Some(w);
         }
@@ -261,16 +252,13 @@ fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
             *app.state::<AppState>().pending_new_dir.lock().unwrap() = Some(dir);
         }
         // 无参数启动：开一个空窗口（同 open_or_focus：初始隐藏 + 3s 兜底）
-        let win = WebviewWindowBuilder::new(
-            app.handle(),
-            "main",
-            WebviewUrl::App("index.html".into()),
-        )
-        .title("Oblet")
-        .inner_size(960.0, 720.0)
-        .transparent(true)
-        .visible(false)
-        .build()?;
+        let win =
+            WebviewWindowBuilder::new(app.handle(), "main", WebviewUrl::App("index.html".into()))
+                .title("Oblet")
+                .inner_size(960.0, 720.0)
+                .transparent(!cfg!(target_os = "linux"))
+                .visible(false)
+                .build()?;
         let _ = state::FIRST_WINDOW_BUILT_MS.set(state::epoch_ms());
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(3));
@@ -362,4 +350,25 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    use super::is_markdown_arg;
+
+    #[test]
+    fn markdown_args_match_file_dialog_extensions() {
+        for arg in [
+            "note.md",
+            "NOTE.MD",
+            "note.markdown",
+            "note.mdown",
+            "note.mkd",
+        ] {
+            assert!(is_markdown_arg(arg), "should accept {arg}");
+        }
+        for arg in ["note.txt", "md", "note.md.png", "--new"] {
+            assert!(!is_markdown_arg(arg), "should reject {arg}");
+        }
+    }
 }

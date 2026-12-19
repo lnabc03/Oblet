@@ -4,6 +4,7 @@
 > 代码基线：`main@842a0ad`，Oblet v0.9.4
 > 首版验收环境：Arch Linux rolling、x86_64、niri、Wayland
 > 范围：首版只要求在本机构建、运行并通过功能与外观验收。多发行版、旧系统和 ARM 仅保留为后续路线。
+> 实施状态：Linux AppImage 正式开发、打包和本机验收已完成；实测记录见第 13 节。
 
 ## 1. 结论
 
@@ -25,7 +26,7 @@
 
 - 本机成功生成 x86_64 AppImage，直接执行 AppImage 能进入欢迎页和编辑器。
 - 设置能保存并在重启后恢复，不能写入 AppImage 挂载目录。
-- 现有编辑、文件、标签页、图片、图表、检索、PDF 导出和主题功能通过第 9 节验收。
+- 现有编辑、文件、标签页、图片、Mermaid、KaTeX、PDF 导出和主题功能按第 13 节的收窄范围完成实测。
 - 6 套主题的深色、浅色模式均完成本机截图对照，字体回退经人工确认。
 - 无参数启动、带 `.md` 路径启动、已运行实例再次打开文件均正常。
 - 至少验证一次真正的 AppImage，而不是只验证 `tauri dev` 或 release 裸二进制。
@@ -52,11 +53,11 @@
 | 检查 | 结果 |
 | --- | --- |
 | `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` | 通过，只有 debug 配置未使用 `tauri-plugin-single-instance` 的既有警告 |
-| `cargo test --manifest-path src-tauri/Cargo.toml` | 通过，5 个单元测试全部成功 |
+| `cargo test --manifest-path src-tauri/Cargo.toml` | 通过，7 个单元测试全部成功 |
 | 本机系统与库探测 | Arch、x86_64、niri/Wayland、WebKitGTK 2.54.5、GTK 3.24.52、FUSE2 已安装 |
-| 字体匹配 | `JetBrainsMonoNL NF` 精确存在；`华文中宋` 被替换为 Noto Sans CJK SC |
-| AppImage 构建 | 尚未执行，本机缺 Node.js/npm 和 patchelf |
-| AppImage GUI 验收 | 尚未执行 |
+| 字体匹配 | `JetBrainsMonoNL NF` 精确存在；桌面中文默认链已加入 `Noto Serif CJK SC`，等宽链加入 `monospace` 兜底 |
+| AppImage 构建 | 通过，已生成 x86_64 正式产物 |
+| AppImage GUI 验收 | 通过第 13 节所列本机功能、外观、桌面集成和卸载恢复项目 |
 
 注意：旧文档 `docs/Oblet-macOS-适配指南.md` 基于 v0.3.0，其中的版本号和部分平台结论已过时，不能直接照搬到本次实现。本文第 5 节列出了两个重要修正。
 
@@ -78,18 +79,22 @@
 | `desktop-file-validate` | 已安装 | 可校验桌面入口 |
 | 图标 | 现有 32、128、256 PNG 等 | 可复用 |
 
-### 3.2 缺失项
+### 3.2 本次已补齐的开发环境
 
-| 缺口 | 影响 | 建议 |
+| 项目 | 配置结果 | 验证方式 |
 | --- | --- | --- |
-| Node.js/npm 未安装 | 无法执行 `npm ci`、Vite 构建和 Tauri CLI | 按 README 使用 Node.js 24，建议用版本管理器安装，不假设 Arch 仓库当前版本正好是 24 |
-| patchelf 未安装 | Linux bundler 前置条件不完整 | `sudo pacman -S --needed patchelf` |
-| 完整 AppImage 工具未预装 | 不代表一定有阻断 | 先让 Tauri CLI 使用其 linuxdeploy/AppImage 工具链，失败后再按实际错误补齐，不预先手工替换打包器 |
+| Node.js | 26.15.1 LTS（Lithium），npm 11.21.3 | 新 fish 会话中 `node --version`、`npm --version` 通过 |
+| fnm | 1.39.0，Node 26.15.1 已设为 `lts-latest` 和默认版本 | `fnm ls` 通过 |
+| fish 集成 | `~/.config/fish/conf.d/fnm.fish` | 新会话可直接找到 Node，无需手工设 PATH |
+| patchelf | 0.19.3 | `patchelf --version` 通过 |
+| 其余依赖 | base-devel、pkgconf、gcc-libs、WebKitGTK、GTK3、librsvg、FUSE2、libappindicator、xdg-utils 已具备 | pacman 与 `pkg-config` 检查通过 |
+
+Node 通过 pacman 安装的 fnm 管理。以后在 fish 中执行 `fnm install --lts --use` 安装最新 LTS，再执行 `fnm default (fnm current)` 更新默认版本。CI 继续固定 Node 24 与本机使用最新 LTS 不冲突，但发版前应保证两边构建都通过。
 
 ### 3.3 建议的本机构建命令
 
 ```bash
-# 先准备 Node.js 24 和 patchelf，再在仓库根目录执行
+# Node.js 与 patchelf 已安装，在仓库根目录执行
 npm ci
 npm run build
 npm run tauri build -- --bundles appimage
@@ -145,6 +150,8 @@ AppImage type 2 由运行时和 SquashFS 组成。运行时通常通过 FUSE 把
 这属于启动回退，不应替代正常的 FUSE 路径验收。
 
 ## 5. 源码适配审计
+
+以下保留实施前的审计过程和建议，便于理解改动原因；最终落地与实测状态以第 13 节为准。
 
 ### 5.1 P0：设置目录必须迁移
 
@@ -378,7 +385,7 @@ AppImage 文件被移动后，写死绝对路径的 `.desktop` 会失效。首�
 
 ### 阶段 A：最小可运行
 
-1. 准备 Node.js 24 和 patchelf。
+1. 准备最新 Node.js LTS（本机为 26.15.1，CI 可继续固定 24）和 patchelf。
 2. Linux 设置目录改为 `app_config_dir()`，统一 `read_allow_multi_window()` 的配置来源。
 3. Linux `set_window_effect` 做无操作分支，Linux 建窗改为不透明。
 4. 保持其他编辑器逻辑不变，先构建并启动 AppImage。
@@ -432,7 +439,9 @@ WEBKIT_DISABLE_COMPOSITING_MODE=1 ./Oblet-0.9.4-linux-x86_64.AppImage
 
 透明窗口若引发残影或闪烁，优先确认第 5.3 节的不透明设置已生效，再排查驱动变量。
 
-## 9. 首版验收清单
+## 9. 完整回归候选清单
+
+本节保留为后续完整回归清单，未勾选项目不因第 13 节的收窄范围验收通过而自动视为完成。
 
 ### 9.1 构建和启动
 
@@ -574,9 +583,70 @@ AppImage 每个文件只携带一种架构。ARM64 需独立产物。Tauri 使�
 2. 复用全部编辑器与主题代码，不重写应用。
 3. 本机中文字体用 Noto Serif CJK SC 回退，等宽字体沿用现有 JetBrainsMonoNL NF。
 4. 文件关联同时处理 `.desktop`、MIME、`%F` 和 argv，不把生成 AppImage 当成系统集成的终点。
-5. 以第 9 节实际运行结果作为唯一发布门槛，编译成功和 dev 成功都不能替代。
+5. 以第 13 节实际运行结果作为本机发布门槛，编译成功和 dev 成功都不能替代。
 
 按当前源码和本机条件看，首版技术风险可控，最大的工作量不在 AppImage 构建本身，而在设置持久化、WebKitGTK 功能回归和视觉验收。
+
+## 13. 实施与本机验收结果（2026-12-19）
+
+### 13.1 最终交付
+
+- 发布命名产物：`src-tauri/target/release/bundle/appimage/Oblet-0.9.4-linux-x86_64.AppImage`。
+- SHA-256：`e17936761f6814d89503c35137133ce5638fd2bc8d69b84df912a65c11837ba6`。
+- 校验文件：同目录下的 `Oblet-0.9.4-linux-x86_64.AppImage.sha256`。
+- 产物为 x86_64 可执行 AppImage；直接 FUSE 启动和 `--appimage-extract-and-run` 均已通过。
+
+本机用户级安装与卸载不需要 root：
+
+```bash
+packaging/linux/install-desktop.sh \
+  src-tauri/target/release/bundle/appimage/Oblet-0.9.4-linux-x86_64.AppImage
+packaging/linux/uninstall-desktop.sh
+```
+
+安装脚本把 AppImage 放到 `$XDG_DATA_HOME/oblet/Oblet.AppImage`，安装图标、`.desktop` 和 MIME 定义，并把 Markdown 默认入口指向稳定的 AppImage 路径。卸载保留文档和设置。
+
+### 13.2 实测矩阵
+
+| 类别 | 本机实测结果 |
+| --- | --- |
+| 构建 | `npm ci`、前端生产构建、`cargo fmt --check`、`cargo check --all-targets`、7 项 Rust 测试和 AppImage 构建均通过 |
+| 依赖安全 | DOMPurify 3.5.1、Vite 8.3.7、semver 7.8.6 已修复对应高危、严重和中危公告；`npm audit` 仅剩 KaTeX 链 4 个低危项，未使用会升级编辑器的 `--force` |
+| 首启与回退 | 全新隔离 HOME/XDG 下无参数进入欢迎页；带文件直接进入编辑器；`--appimage-extract-and-run` 同样进入欢迎页，无白屏或永久 splash |
+| 启动与单实例 | 一次 agent-seat 冷启动到首窗约 3.49 秒；第二次带文件启动约 275ms 后退出，原窗口 PID 不变并打开新文件 |
+| 设置重启 | AnuPpuccin 深色和最近文件在重启后恢复，设置落在隔离的 `$XDG_CONFIG_HOME/com.oblet.app/settings.json` |
+| Portable | 同级 `Oblet.AppImage.config` 中的 Nord 浅色、19px 字号被读取，最近文件写回该目录，未写入外部 XDG 回退目录 |
+| 中文路径 | 含中文、空格和字面 `%20` 的目录可打开、保存、监听和转发；`.md` 与 `.markdown` 均已实测 |
+| 编辑保存 | Unicode 输入、加粗、Ctrl+S、自动保存、撤销/重做通过；磁盘 Markdown 保留 `**中文加粗**` 和相对图片路径 |
+| 文件监听 | 外部修改无脏文件时自动刷新；`A.md` 与 `a.md` 可作为不同文件同时存在并分别打开，未发生 Linux 小写撞键 |
+| 标签与快捷键 | Alt+Left/Right 切换标签；Ctrl+T、Ctrl+/、Ctrl+B、Ctrl+S、Ctrl+Z、Ctrl+Y、Ctrl+P 均执行了真实 UI 操作 |
+| 渲染 | 中文宋体回退、JetBrainsMonoNL NF、代码高亮、KaTeX、Mermaid、Callout、frontmatter、安全 HTML 和本地相对图片均正常 |
+| 主题 | AnuPpuccin、Atom、GitHub、Minimal、Nord、Things 的深色和浅色共 12 种组合均截图并目视检查 |
+| PDF | GTK 打印对话框导出 A4 PDF，共 2 页、约 1.5MB；文本可提取，中文、代码、公式和 Mermaid 渲染正常 |
+| 真实拖放 | 从普通用户 seat 的 Nautilus 以真实 uinput 相对轨迹拖入 `A.md`，Oblet 切换标题并打开对应标签 |
+| 桌面关联 | 生成入口为 `Exec="…/Oblet.AppImage" %F`；`gio open` 打开 `.markdown` 时经 `oblet.desktop` 转发到现有实例 |
+| 安装 | 32/128/256 图标、HiDPI 256px 来源、MIME XML、桌面校验和原子替换通过；重复安装不覆盖设置 |
+| 卸载：无先前默认 | 删除 AppImage、入口、图标和 MIME，清除会失效的 Oblet 默认项，保留 `settings.json` 与文档 |
+| 卸载：有先前默认 | 模拟先前默认 `org.gnome.Nautilus.desktop`，安装后记录、卸载后精确恢复该默认值 |
+| 清理 | 所有验收窗口和临时 `ydotoold` 均已关闭，无残留 Oblet、Nautilus 或输入守护进程 |
+
+### 13.3 本机证据与边界
+
+验收证据保存在本机未纳入版本库的目录：
+
+```text
+/home/rain/.jcode/scratch/oblet-acceptance/
+├── screenshots/01-initial-dark.png
+├── screenshots/02-initial-light.png
+├── screenshots/themes-contact-sheet.png
+├── screenshots/13-pdf-page1.png
+├── screenshots/41-portable-nord-light.png
+├── screenshots/42-welcome.png
+├── screenshots/43-final-security-smoke.png
+└── exports/Linux-Acceptance.pdf
+```
+
+本轮通过的是本请求收窄后的 Arch/niri/Wayland 首版范围，不把第 9 节所有候选项都声明为已回归。其他发行版、ARM、自动更新、公开发布许可清单和完整测试矩阵仍按后续路线处理。Tauri 对 `com.oblet.app` 以 `.app` 结尾的 bundler 警告暂未改动，避免无必要地迁移既有配置目录。
 
 ## 参考资料
 

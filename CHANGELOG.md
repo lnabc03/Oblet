@@ -6,12 +6,15 @@
 
 ### 新增
 - **可选 Pele 图表引擎**：设置中可在 Mermaid 与 Pele 间切换，默认仍使用 Mermaid；Pele 采用懒加载并通过 CSS 变量跟随主题，带自定义 Mermaid `init` 或 frontmatter `config` 的图自动回退 Mermaid。
+- **Linux x86_64 AppImage**：复用完整编辑器与 6 套主题，支持 XDG 设置和 AppImage portable config；附带用户级桌面入口、MIME、图标安装/卸载脚本，已在 Arch Linux rolling + niri/Wayland 完成功能与外观验收。
 
 ### 变更
 - 图表引擎选项名称精简为「Mermaid」「Pele」。
+- 安全更新 DOMPurify 3.5.1、Vite 8.3.7 和 semver 7.8.6，保持 Milkdown/Crepe 7.23 不变。
 
 ### 修复
 - 双击 `.md` 冷启动 Oblet 时，文件现在会正确写入「最近打开」。
+- Linux 设置不再写入只读 AppImage 挂载目录；文件监听和标签路径保留大小写，仅大小写重命名可用，命令行打开扩展名与文件对话框一致。
 
 ## [0.9.3] - 2026-11-12
 

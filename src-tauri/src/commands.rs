@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::state::{fnv1a, AppState};
+use crate::state::{canonical_key, fnv1a, AppState};
 use notify::{RecursiveMode, Watcher};
 use tauri::State;
 
@@ -54,11 +54,13 @@ pub struct TabsPayload {
 /// 当前窗口的 tab 信息（活跃路径 + 全部 tab 列表 + 索引）
 #[tauri::command]
 pub fn get_window_file(state: State<AppState>, window: tauri::Window) -> Option<TabsPayload> {
-    state.get_tabs(window.label()).map(|(tabs, idx)| TabsPayload {
-        path: tabs.get(idx).cloned().unwrap_or_default(),
-        tabs,
-        active_index: idx,
-    })
+    state
+        .get_tabs(window.label())
+        .map(|(tabs, idx)| TabsPayload {
+            path: tabs.get(idx).cloned().unwrap_or_default(),
+            tabs,
+            active_index: idx,
+        })
 }
 
 /// 追加 tab 到当前窗口并切换到该 tab（批次 7.3）；若路径已在列表中则仅切换。
@@ -77,9 +79,7 @@ pub fn add_tab(
     }
     let label = window.label().to_string();
     let idx = state.add_tab(&label, &path);
-    let (tabs, _) = state
-        .get_tabs(&label)
-        .ok_or("窗口未登记")?;
+    let (tabs, _) = state.get_tabs(&label).ok_or("窗口未登记")?;
     let title = Path::new(&tabs[idx])
         .file_name()
         .and_then(|n| n.to_str())
@@ -301,8 +301,12 @@ pub fn watch_file(
 // Acrylic 已按十一轮终审删除（方案留档见打磨清单 4.1，浅色主题适配时或可参考复用）
 // 移动端无此概念：命令保留签名做 no-op，前端调用方无需平台分支
 #[tauri::command]
-pub fn set_window_effect(window: tauri::WebviewWindow, effect: Option<String>, dark: Option<bool>) -> Result<(), String> {
-    #[cfg(desktop)]
+pub fn set_window_effect(
+    window: tauri::WebviewWindow,
+    effect: Option<String>,
+    dark: Option<bool>,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
     {
         let res = match effect.as_deref() {
             Some("mica") => window_vibrancy::apply_mica(&window, Some(dark.unwrap_or(true))),
@@ -315,7 +319,7 @@ pub fn set_window_effect(window: tauri::WebviewWindow, effect: Option<String>, d
         };
         res.map_err(|e| e.to_string())
     }
-    #[cfg(mobile)]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = (window, effect, dark);
         Ok(())
@@ -443,14 +447,12 @@ pub fn rename_file(
     };
 
     let old = PathBuf::from(&old_path);
-    let parent = old
-        .parent()
-        .ok_or_else(|| "无法定位父目录".to_string())?;
+    let parent = old.parent().ok_or_else(|| "无法定位父目录".to_string())?;
     let new_path = parent.join(&file_name);
     let new_path_str = new_path.to_string_lossy().into_owned();
 
-    // 同名（含仅大小写变化）视为无需重命名：直接返回当前 tabs
-    if old_path.to_lowercase() == new_path_str.to_lowercase() {
+    // 同一规范化路径视为无需重命名；Linux 保留大小写差异，Windows 不区分大小写。
+    if canonical_key(&old_path) == canonical_key(&new_path_str) {
         return state
             .get_tabs(window.label())
             .map(|(tabs, idx)| TabsPayload {
@@ -523,13 +525,8 @@ pub fn save_image_asset(
     name: String,
     data: Vec<u8>,
 ) -> Result<String, String> {
-    let path = state
-        .path_for(window.label())
-        .ok_or("窗口未登记文件")?;
-    let dir = Path::new(&path)
-        .parent()
-        .ok_or("非法路径")?
-        .join("assets");
+    let path = state.path_for(window.label()).ok_or("窗口未登记文件")?;
+    let dir = Path::new(&path).parent().ok_or("非法路径")?.join("assets");
     fs::create_dir_all(&dir).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
 
     // Windows 非法字符净化；空名回退 image.png
@@ -610,10 +607,7 @@ pub fn localize_image_assets(
     sources: Vec<String>,
 ) -> Result<Vec<LocalizeItem>, String> {
     let path = state.path_for(window.label()).ok_or("窗口未登记文件")?;
-    let dir = Path::new(&path)
-        .parent()
-        .ok_or("非法路径")?
-        .join("assets");
+    let dir = Path::new(&path).parent().ok_or("非法路径")?.join("assets");
 
     let fail = |source: String, error: String| LocalizeItem {
         source,
@@ -653,7 +647,11 @@ pub fn localize_image_assets(
             _ => (name.clone(), None),
         };
         let make_name = |i: usize| {
-            let base = if i == 0 { stem.clone() } else { format!("{stem}-{i}") };
+            let base = if i == 0 {
+                stem.clone()
+            } else {
+                format!("{stem}-{i}")
+            };
             match &ext {
                 Some(e) => format!("{base}.{e}"),
                 None => base,
@@ -703,7 +701,11 @@ mod tests {
 
     #[test]
     fn detect_newline_defaults_by_platform_for_single_line() {
-        let expected = if cfg!(target_os = "windows") { "CRLF" } else { "LF" };
+        let expected = if cfg!(target_os = "windows") {
+            "CRLF"
+        } else {
+            "LF"
+        };
         assert_eq!(detect_newline(b"no newline"), expected);
     }
 

@@ -65,14 +65,18 @@ impl AppState {
             .unwrap()
             .iter()
             .find_map(|(label, (tabs, _))| {
-                tabs.iter().any(|p| canonical_key(p) == target).then(|| label.clone())
+                tabs.iter()
+                    .any(|p| canonical_key(p) == target)
+                    .then(|| label.clone())
             })
     }
 
     /// 追加 tab 到窗口的路径列表；若路径已在列表中则返回已有索引，否则追加并返回新索引
     pub fn add_tab(&self, label: &str, path: &str) -> usize {
         let mut map = self.windows.lock().unwrap();
-        let entry = map.entry(label.to_string()).or_insert_with(|| (Vec::new(), 0));
+        let entry = map
+            .entry(label.to_string())
+            .or_insert_with(|| (Vec::new(), 0));
         let target = canonical_key(path);
         if let Some(pos) = entry.0.iter().position(|p| canonical_key(p) == target) {
             entry.1 = pos;
@@ -168,7 +172,7 @@ impl AppState {
 
 /// 路径归一化键：规范化（Windows 另加小写——Windows 不区分大小写；
 /// Android/Linux 文件系统区分大小写，不能小写化，否则 A.md/a.md 撞键）
-fn canonical_key(path: &str) -> String {
+pub(crate) fn canonical_key(path: &str) -> String {
     let p = std::fs::canonicalize(path)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| path.to_string());
@@ -202,9 +206,9 @@ pub fn window_label_for(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::fnv1a;
     #[cfg(desktop)]
     use super::window_label_for;
+    use super::{canonical_key, fnv1a};
 
     #[test]
     fn fnv1a_matches_known_vectors() {
@@ -222,5 +226,11 @@ mod tests {
         assert_ne!(a, b);
         assert_eq!(a.len(), "file-".len() + 16);
         assert!(a.starts_with("file-"));
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn canonical_key_preserves_case_on_case_sensitive_platforms() {
+        assert_ne!(canonical_key("/tmp/A.md"), canonical_key("/tmp/a.md"));
     }
 }

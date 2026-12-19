@@ -15,7 +15,7 @@ import {
   registerCommand,
   setKeymapCaptureActive,
 } from "../commands";
-import { IS_MOBILE } from "../platform";
+import { IS_MOBILE, IS_WINDOWS } from "../platform";
 import { notify } from "../notify";
 
 /** 置顶按钮 SVG 大头针路径（纯色，跟随 currentColor，与 ⚙ 同款设计语言） */
@@ -82,11 +82,11 @@ export async function initSettingsUI(container: HTMLElement) {
         <h3>排版</h3>
         <div class="typo-grid">
           <label>正文字体</label>
-          <input type="text" data-typo="text_font" placeholder="${IS_MOBILE ? "sans-serif" : "华文中宋"}">
+          <input type="text" data-typo="text_font" placeholder="${IS_MOBILE ? "sans-serif" : "华文中宋, Noto Serif CJK SC, serif"}">
           <label>等宽字体</label>
-          <input type="text" data-typo="mono_font" placeholder="${IS_MOBILE ? "monospace" : "JetBrainsMonoNL NF"}">
+          <input type="text" data-typo="mono_font" placeholder="${IS_MOBILE ? "monospace" : "JetBrainsMonoNL NF, monospace"}">
           <label>界面字体</label>
-          <input type="text" data-typo="interface_font" placeholder="${IS_MOBILE ? "sans-serif" : "华文中宋"}">
+          <input type="text" data-typo="interface_font" placeholder="${IS_MOBILE ? "sans-serif" : "华文中宋, Noto Serif CJK SC, serif"}">
           <label>基础字号</label>
           <input type="number" data-typo="base_font_size" min="12" max="32" placeholder="17">
         </div>
@@ -156,7 +156,7 @@ export async function initSettingsUI(container: HTMLElement) {
         <h3>路径</h3>
         <div class="typo-grid">
           <label>文件新建至</label>
-          <input type="text" data-typo="new_note_dir" class="vault-input" placeholder="${IS_MOBILE ? "/sdcard/Documents" : "默认为用户桌面"}">
+          <input type="text" data-typo="new_note_dir" class="vault-input" placeholder="${IS_MOBILE ? "/sdcard/Documents" : IS_WINDOWS ? "默认为用户桌面" : "默认为用户文档目录"}">
           <label>文件另存至</label>
           <input type="text" data-typo="vault_dir" class="vault-input" placeholder="">
           <label>最近打开</label>

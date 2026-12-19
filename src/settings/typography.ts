@@ -87,9 +87,9 @@ export function currentEditorSettings(): EditorSettings {
 /** 排版硬默认（用户未覆盖时生效，替代原"跟随主题"的透传策略）。
  * 移动端用系统通用族（Android 无华文中宋等桌面字体，generic 族落到 Roboto/Noto CJK 兜底链） */
 const TYPO_DEFAULTS = {
-  text_font: IS_MOBILE ? "sans-serif" : "华文中宋",
-  mono_font: IS_MOBILE ? "monospace" : "JetBrainsMonoNL NF",
-  interface_font: IS_MOBILE ? "sans-serif" : "华文中宋",
+  text_font: IS_MOBILE ? "sans-serif" : "华文中宋, Noto Serif CJK SC, serif",
+  mono_font: IS_MOBILE ? "monospace" : "JetBrainsMonoNL NF, monospace",
+  interface_font: IS_MOBILE ? "sans-serif" : "华文中宋, Noto Serif CJK SC, serif",
   base_font_size: 17,
 };
 
