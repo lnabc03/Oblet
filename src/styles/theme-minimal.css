@@ -44,7 +44,8 @@ SOFTWARE.*/
   --ob-* 已求值为字面值（桥接层废弃）。全部规则带 body.ob-t-minimal 门控前缀，
   多主题共存互不泄漏。改配色请改本文件，或改 scripts/themes.config.mjs 后重跑。
 */
-body.ob-t-minimal.theme-dark, body.ob-t-minimal.theme-dark .app-container{  --ob-bg: hsl( 0, 0%, 15% );
+body.ob-t-minimal.theme-dark, body.ob-t-minimal.theme-dark .app-container{  color-scheme: dark;
+  --ob-bg: hsl( 0, 0%, 15% );
   --ob-bg-alt: hsl( 0, 0%, calc(15% - 2%) );
   --ob-text: hsl( 0, calc(0% - 10%), calc(15% + 67%) );
   --ob-text-mut: hsl( 0, calc(0% - 20%), calc(15% + 45%) );
@@ -97,7 +98,8 @@ body.ob-t-minimal.theme-dark, body.ob-t-minimal.theme-dark .app-container{  --ob
   --ob-hl-changed: #e5b567;
   --ob-hl-invalid: #d04255;
   --ob-hl-heading: #6c99bb}
-body.ob-t-minimal.theme-light, body.ob-t-minimal.theme-light .app-container{  --ob-bg: white;
+body.ob-t-minimal.theme-light, body.ob-t-minimal.theme-light .app-container{  color-scheme: light;
+  --ob-bg: white;
   --ob-bg-alt: hsl( 0, 0%, 96% );
   --ob-text: hsl( 0, 0%, calc(96% - 90%) );
   --ob-text-mut: hsl( 0, calc(0% - 20%), calc(96% - 50%) );

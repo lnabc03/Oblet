@@ -12,7 +12,8 @@
   多主题共存互不泄漏。改配色请改本文件，或改 scripts/themes.config.mjs 后重跑。
 
 */
-body.ob-t-atom.theme-dark, body.ob-t-atom.theme-dark .app-container {  --ob-bg: #272b34;
+body.ob-t-atom.theme-dark, body.ob-t-atom.theme-dark .app-container {  color-scheme: dark;
+  --ob-bg: #272b34;
   --ob-bg-alt: #20242b;
   --ob-text: #dcddde;
   --ob-text-mut: #888;
@@ -66,7 +67,8 @@ body.ob-t-atom.theme-dark, body.ob-t-atom.theme-dark .app-container {  --ob-bg: 
   --ob-hl-invalid: #e06c75;
   --ob-hl-heading: #61afef;
 }
-body.ob-t-atom.theme-light, body.ob-t-atom.theme-light .app-container {  --ob-bg: #fafafa;
+body.ob-t-atom.theme-light, body.ob-t-atom.theme-light .app-container {  color-scheme: light;
+  --ob-bg: #fafafa;
   --ob-bg-alt: #eaeaeb;
   --ob-text: #383a42;
   --ob-text-mut: #8e8e90;

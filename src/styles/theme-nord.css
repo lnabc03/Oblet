@@ -13,7 +13,8 @@
 
 */
 body.ob-t-nord.theme-dark, body.ob-t-nord.theme-dark .app-container
-{  --ob-bg: rgb(46,52,64);
+{  color-scheme: dark;
+  --ob-bg: rgb(46,52,64);
   --ob-bg-alt: rgb(59,66,82);
   --ob-text: rgb(236,239,244);
   --ob-text-mut: rgb(229,233,240);
@@ -68,7 +69,8 @@ body.ob-t-nord.theme-dark, body.ob-t-nord.theme-dark .app-container
   --ob-hl-heading: rgb(136,192,208);
 }
 body.ob-t-nord.theme-light, body.ob-t-nord.theme-light .app-container
-{  --ob-bg: rgb(255,255,255);
+{  color-scheme: light;
+  --ob-bg: rgb(255,255,255);
   --ob-bg-alt: rgb(236,239,244);
   --ob-text: rgb(67,76,94);
   --ob-text-mut: rgb(59,66,82);
