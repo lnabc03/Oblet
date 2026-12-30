@@ -1,5 +1,5 @@
 // Oblet 编辑器装配（Crepe 底座）与文件生命周期
-// 流程：取窗口文件 → 读文件 → 建 Crepe → 防抖自动保存 / Ctrl+S → 外部变更监听
+// 流程：取窗口文件 → 读文件 → 建 Crepe → 防抖自动保存 / 平台保存键 → 外部变更监听
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -22,6 +22,7 @@ import { blockConfig } from "@milkdown/plugin-block";
 import { findParent, posToDOMRect } from "@milkdown/prose";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/prose/state";
 import type { EditorView } from "@milkdown/prose/view";
+import { Fragment } from "@milkdown/prose/model";
 import { languages } from "@codemirror/language-data";
 import { LanguageDescription, LanguageSupport, StreamLanguage } from "@codemirror/language";
 import {
@@ -29,6 +30,7 @@ import {
   getSettings,
   initTypography,
   saveSettings,
+  resolveTheme,
   switchTypography,
 } from "../settings/typography";
 import { initSettingsUI } from "../settings/ui";
@@ -49,6 +51,7 @@ import { obletCmTheme } from "./cm-theme";
 import { renderMermaidPreview, whenMermaidIdle } from "./mermaid";
 import { confirmDialog, notify, promptDialog } from "../notify";
 import { registerCommand } from "../commands";
+import { platform } from "../platform";
 const logoUrl = "/logo.png";
 import {
   disableEmptyLineBr,
@@ -91,6 +94,7 @@ interface TabsPayload {
 }
 
 const AUTOSAVE_DELAY = 500; // 十一轮批示写死（原 1000）
+const IMAGE_FILE_RE = /\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i;
 
 /** 斜杠菜单「图片」项图标（复用 Crepe 内置 imageIcon 的 SVG） */
 const IMG_SLASH_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g clip-path="url(#clip0_977_8075)"><path d="M19 5V19H5V5H19ZM19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3ZM14.14 11.86L11.14 15.73L9 13.14L6 17H18L14.14 11.86Z"/></g><defs><clipPath id="clip0_977_8075"><rect width="24" height="24" /></clipPath></defs></svg>`;
@@ -98,6 +102,62 @@ const IMG_SLASH_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="24" heigh
 /** 路径归一化比较（拖放路径与登记路径可能一个规范化一个不曾） */
 function samePath(a: string, b: string) {
   return pathKey(a) === pathKey(b);
+}
+
+const nextAnimationFrame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+/**
+ * Crepe 为长文档里的代码块使用 IntersectionObserver 延迟装配 CodeMirror 与公式
+ * 预览。打印媒体会展开整篇文档，却不会让视口外占位块进入观察范围，因此先逐个
+ * 预热未装配块，再恢复用户的滚动位置。
+ */
+async function primeLazyCodeBlocksForPrint() {
+  const scroller = document.querySelector<HTMLElement>(".markdown-rendered");
+  if (!scroller) return;
+
+  const origin = { left: scroller.scrollLeft, top: scroller.scrollTop };
+  // 不用 CSS :has()：项目最低支持 macOS 11，其旧版 WKWebView 可能拒绝该选择器。
+  const blocks = Array.from(
+    scroller.querySelectorAll<HTMLElement>(".milkdown-code-block")
+  ).filter((block) => block.querySelector(".milkdown-code-block-placeholder"));
+  for (const block of blocks) {
+    block.scrollIntoView({ block: "center", behavior: "auto" });
+    // IntersectionObserver、Vue NodeView、语言包与公式预览分属数个异步阶段。
+    // 留出少量帧让本地资源全部装配；总耗时仍低于离屏块 5 秒的回收延迟。
+    for (let frame = 0; frame < 12; frame += 1) {
+      await nextAnimationFrame();
+    }
+  }
+  scroller.scrollTo({ ...origin, behavior: "auto" });
+  await nextAnimationFrame();
+}
+
+let activePrintSnapshotCleanup: (() => void) | null = null;
+
+/** 固化完整文档 DOM，避免打印面板停留期间 Crepe 回收离屏 NodeView。 */
+function snapshotDocumentForPrint() {
+  activePrintSnapshotCleanup?.();
+  const source = document.querySelector<HTMLElement>(
+    ".markdown-rendered .ProseMirror"
+  );
+  if (!source) return;
+
+  const snapshot = source.cloneNode(true) as HTMLElement;
+  snapshot.classList.add("ob-print-document-snapshot");
+  snapshot.removeAttribute("contenteditable");
+  snapshot.setAttribute("aria-hidden", "true");
+  source.classList.add("ob-print-document-source");
+  source.insertAdjacentElement("afterend", snapshot);
+  const cleanup = () => {
+    snapshot.remove();
+    source.classList.remove("ob-print-document-source");
+    if (activePrintSnapshotCleanup === cleanup) activePrintSnapshotCleanup = null;
+  };
+  activePrintSnapshotCleanup = cleanup;
+  // WKWebView 的 afterprint 在系统面板刚打开时就可能触发，不能据此清理；下一次
+  // 导出会立即替换旧快照，长时间没有后续导出则延迟回收。
+  window.setTimeout(cleanup, 10 * 60_000);
 }
 
 // ---- 图片 src 解析（3.7）：网络/data 图原样放行；本地路径经 asset 协议转换 ----
@@ -124,10 +184,11 @@ export async function boot() {
     .catch(() => {});
 
   const app = document.getElementById("app")!;
-  // 并行化：设置读取应用（typography）与窗口文件查询互不依赖，同时发 IPC
-  const [, initialPayload] = await Promise.all([
+  // 并行化：设置、窗口文件和 macOS Finder 冷启动队列同时发 IPC。
+  const [, initialPayload, initialOpened] = await Promise.all([
     initTypography(),
     invoke<TabsPayload | null>("get_window_file"),
+    invoke<string[]>("take_opened_files").catch(() => []),
   ]);
   bootTiming.settingsAndPayloadReady = performance.now();
   void initSettingsUI(app);
@@ -153,6 +214,30 @@ export async function boot() {
   // tabCallbacks 在编辑器创建后赋值；空状态路径中为 null
   let tabCallbacks: Parameters<typeof switchToTab>[3] | null = null;
 
+  // Finder 冷启动事件可能早于 WebView。单窗口模式一次登记全部标签；多窗口模式
+  // 复用当前空窗打开首个文件，其余文件交回 Rust 创建独立窗口。
+  if (initialOpened.length > 0) {
+    const multiWindow = currentEditorSettings().allow_multi_window === true;
+    let openedInCurrent = false;
+    for (const [index, openedPath] of initialOpened.entries()) {
+      if (!openedPath) continue;
+      if (!multiWindow || (!initialPayload && index === 0)) {
+        await invoke("add_tab", { path: openedPath }).catch((e) => {
+          notify(`打开失败：${e}`, "error");
+        });
+        openedInCurrent = true;
+      } else {
+        await invoke("open_file", { path: openedPath }).catch((e) => {
+          notify(`打开失败：${e}`, "error");
+        });
+      }
+    }
+    if (openedInCurrent) {
+      location.reload();
+      return;
+    }
+  }
+
   // 新建 Markdown 文件统一入口（起始页按钮 + 右键「新建 Markdown 文档」shell 命令共用）。
   // dir 非空 = 右键传入的目标目录（%V）；为空 = 走设置 new_note_dir → 平台默认目录兜底。
   async function createNoteIn(dir: string) {
@@ -165,11 +250,10 @@ export async function boot() {
     // 目标目录：右键传入目录优先 → 设置 new_note_dir（经规整管线）→ 平台默认目录兜底
     let targetDir = dir ? sanitizePathInput(dir) : "";
     if (!targetDir) {
-      const raw = currentEditorSettings().new_note_dir?.trim();
-      targetDir = raw ? sanitizePathInput(raw) : "";
+      targetDir = currentEditorSettings().new_note_dir ?? "";
     }
-    if (!targetDir) targetDir = await invoke<string>("get_desktop_dir").catch(() => "");
-    if (!targetDir) { notify("无法确定新建目录，请到 设置 → 路径 填写", "warn"); return; }
+    if (!targetDir.trim()) targetDir = await invoke<string>("get_desktop_dir").catch(() => "");
+    if (!targetDir.trim()) { notify("无法确定新建目录，请到 设置 → 路径 填写", "warn"); return; }
 
     const doCreate = (overwrite: boolean) =>
       invoke<string>("create_note", { dir: targetDir, fileName, overwrite });
@@ -178,7 +262,10 @@ export async function boot() {
       dest = await doCreate(false);
     } catch (e) {
       if (String(e) !== "EXISTS") { notify(`创建失败：${e}`, "error"); return; }
-      const ok = await confirmDialog(`目标已存在同名文件：\n${targetDir}/${fileName}\n\n覆盖它吗？`, "覆盖");
+      const ok = await confirmDialog(
+        `目标目录已存在同名文件：${fileName}\n\n覆盖它吗？`,
+        "覆盖"
+      );
       if (!ok) return;
       try {
         dest = await doCreate(true);
@@ -271,6 +358,40 @@ export async function boot() {
   ) => {
     void openPathInTab(p);
   };
+  // Finder 热启动：队列防止事件早于监听器；多窗口设置由 Rust 统一路由。
+  const processOpenedFiles = async () => {
+    const paths = await invoke<string[]>("take_opened_files").catch(() => []);
+    if (paths.length === 0) return;
+    if (currentEditorSettings().allow_multi_window === true) {
+      for (const openedPath of paths) {
+        if (!openedPath) continue;
+        await invoke("open_file", { path: openedPath }).catch((e) => {
+          notify(`打开失败：${e}`, "error");
+        });
+      }
+      return;
+    }
+    let addedWithoutEditor = false;
+    for (const openedPath of paths) {
+      if (!openedPath) continue;
+      try {
+        const result = await invoke<TabsPayload>("add_tab", { path: openedPath });
+        if (!tabCallbacks) {
+          addedWithoutEditor = true;
+          continue;
+        }
+        tabArrows.show(result.tabs.length >= 2);
+        await switchToTab(tabsModel, result.tabs, result.active_index, tabCallbacks);
+      } catch (e) {
+        notify(`打开失败：${e}`, "error");
+      }
+    }
+    if (addedWithoutEditor) location.reload();
+  };
+  await listen("opened", () => {
+    void processOpenedFiles();
+  });
+  void processOpenedFiles();
 
   // ---- new-note-at 事件监听（右键「新建 Markdown 文档」转发到运行中的实例） ----
   await listen("new-note-at", (event: { payload: string }) => {
@@ -521,14 +642,14 @@ export async function boot() {
   registerCommand({
     id: "next-tab",
     title: "切换到下一个标签页",
-    defaultCombo: "Alt+ArrowRight",
+    defaultCombo: platform.shortcutFor("next-tab"),
     run: () => switchTabBy(1),
   });
 
   registerCommand({
     id: "prev-tab",
     title: "切换到上一个标签页",
-    defaultCombo: "Alt+ArrowLeft",
+    defaultCombo: platform.shortcutFor("prev-tab"),
     run: () => switchTabBy(-1),
   });
 
@@ -537,22 +658,22 @@ export async function boot() {
   tabArrows.onRightClick(() => switchTabBy(1));
   tabArrows.show(tabsModel.count >= 2);
 
-  // Ctrl+S 立即保存（4.4 起经命令注册表统一派发，键位可在设置中覆盖）
+  // 平台默认保存键（经命令注册表统一派发，键位可在设置中覆盖）
   registerCommand({
     id: "save",
     title: "保存",
-    defaultCombo: "Ctrl+S",
+    defaultCombo: platform.shortcutFor("save"),
     run: () => {
       window.clearTimeout(saveTimer);
       void flushSave();
     },
   });
 
-  // Ctrl+O 另存（批次 7 细节调整：进快捷键列表，可改键）
+  // 平台默认另存键（批次 7 细节调整：进快捷键列表，可改键）
   registerCommand({
     id: "save-vault",
     title: "另存",
-    defaultCombo: "Ctrl+O",
+    defaultCombo: platform.shortcutFor("save-vault"),
     run: () => void exportToVault(path, crepe.getMarkdown()),
   });
 
@@ -793,7 +914,7 @@ export async function boot() {
   registerCommand({
     id: "bold",
     title: "加粗",
-    defaultCombo: "Ctrl+B",
+    defaultCombo: platform.shortcutFor("bold"),
     run: () => {
       if (editable()) crepe.editor.action(callCommand(toggleStrongCommand.key));
     },
@@ -801,7 +922,7 @@ export async function boot() {
   registerCommand({
     id: "italic",
     title: "斜体",
-    defaultCombo: "Ctrl+I",
+    defaultCombo: platform.shortcutFor("italic"),
     run: () => {
       if (editable()) crepe.editor.action(callCommand(toggleEmphasisCommand.key));
     },
@@ -809,7 +930,7 @@ export async function boot() {
   registerCommand({
     id: "inline-code",
     title: "行内代码",
-    defaultCombo: "Ctrl+`",
+    defaultCombo: platform.shortcutFor("inline-code"),
     run: () => {
       if (editable()) crepe.editor.action(callCommand(toggleInlineCodeCommand.key));
     },
@@ -825,7 +946,7 @@ export async function boot() {
   registerCommand({
     id: "highlight",
     title: "高亮",
-    defaultCombo: "Ctrl+H",
+    defaultCombo: platform.shortcutFor("highlight"),
     run: () => {
       if (editable())
         crepe.editor.action((ctx) => toggleHighlight(ctx.get(editorViewCtx)));
@@ -834,7 +955,7 @@ export async function boot() {
   registerCommand({
     id: "callout",
     title: "Callout 包裹",
-    defaultCombo: "Alt+A",
+    defaultCombo: platform.shortcutFor("callout"),
     run: () => {
       if (editable())
         crepe.editor.action((ctx) =>
@@ -865,7 +986,7 @@ export async function boot() {
     registerCommand({
       id: `heading-${level}`,
       title: `${level} 级标题`,
-      defaultCombo: `Alt+${level}`,
+      defaultCombo: platform.shortcutFor("heading", level),
       remappable: false, // 十二轮批示：标题键位写死，不进设置列表
       run: () => {
         if (!editable()) return;
@@ -915,8 +1036,6 @@ export async function boot() {
     /** 重置文档（验证脚本用）：多段测试同窗口连续跑时避免状态污染 */
     reset: (content: string) =>
       crepe.editor.action(replaceAll(content)),
-    /** 批次 7.1 验证钩子：路径规整纯函数单测 */
-    testSanitize: sanitizePathInput,
     /** v0.6.0 验证钩子：驱动 rename_file 并同步本地缓存（跳过 promptDialog，冒烟用） */
     testRename: async (newName: string) => {
       const result = await invoke<TabsPayload>("rename_file", {
@@ -1036,9 +1155,46 @@ export async function boot() {
   };
   const doPrint = () => {
     void (async () => {
-      await mountAllCodeBlocks();
-      await whenMermaidIdle(); // mermaid 渲染是异步的，挂载完再等图表出图，否则打印页是 Loading 占位
-      window.print();
+      if (!platform.isMacOS) {
+        await mountAllCodeBlocks();
+        await whenMermaidIdle();
+        window.print();
+        return;
+      }
+
+      await primeLazyCodeBlocksForPrint();
+      await whenMermaidIdle();
+      snapshotDocumentForPrint();
+      const settings = currentEditorSettings();
+      const effect = platform.effectiveWindowEffect(settings.window_effect);
+      const effectOn = effect === platform.windowEffectKey;
+      const dark = resolveTheme(settings.theme_mode) === "dark";
+      let timer = 0;
+      const restore = () => {
+        window.clearTimeout(timer);
+        window.removeEventListener("afterprint", restore);
+        if (effectOn) {
+          document.body.classList.add("ob-vibrancy");
+          void invoke("set_window_effect", {
+            effect: platform.windowEffectKey,
+            dark,
+          }).catch(() => {
+            document.body.classList.remove("ob-vibrancy");
+          });
+        }
+      };
+      timer = window.setTimeout(restore, 30_000);
+      window.addEventListener("afterprint", restore);
+      if (effectOn) {
+        document.body.classList.remove("ob-vibrancy");
+        await invoke("set_window_effect", { effect: null, dark }).catch(() => {});
+      }
+      await nextAnimationFrame();
+      await nextAnimationFrame();
+      void invoke("print_window").catch((err) => {
+        restore();
+        notify(`打开打印对话框失败：${err}`, "error");
+      });
     })();
   };
   // v0.6.0 重命名当前文档：预填原文件名（去 .md），Rust rename_file 落盘并同步
@@ -1149,7 +1305,7 @@ export async function boot() {
     registerCommand({
       id: "print",
       title: "导出为 PDF",
-      defaultCombo: "Ctrl+P",
+      defaultCombo: platform.shortcutFor("print"),
       run: doPrint,
     });
   }
@@ -1200,11 +1356,55 @@ export async function boot() {
     }
   });
 
-  // ---- 拖入 .md：追加到 tab 列表并切换（批次 7.3） ----
+  // ---- 原生文件拖入：Markdown 切换 tab；图片复制进 assets 并插入块 ----
+  // Tauri 开启原生拖放处理器后会消费 Finder 文件事件，WebView 收不到 HTML5
+  // DragEvent，因此图片不能只依赖 Crepe 的 onUpload。
   await getCurrentWindow().onDragDropEvent(async (e) => {
     if (e.payload.type !== "drop") return;
     const md = e.payload.paths.find((p) => p.toLowerCase().endsWith(".md"));
-    if (!md || samePath(md, path)) return;
+    if (!md) {
+      const images = e.payload.paths.filter((candidate) =>
+        IMAGE_FILE_RE.test(candidate)
+      );
+      if (!images.length) return;
+      if (payload.readonly) {
+        notify("当前文件为只读，不能插入图片。", "warn");
+        return;
+      }
+
+      try {
+        const sources: string[] = [];
+        for (const sourcePath of images) {
+          sources.push(
+            await invoke<string>("import_image_asset", { sourcePath })
+          );
+        }
+        const scaleFactor = await getCurrentWindow().scaleFactor();
+        const point = e.payload.position.toLogical(scaleFactor);
+        crepe.editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx);
+          const image = view.state.schema.nodes["image-block"];
+          if (!image) throw new Error("编辑器没有图片块类型");
+          const insertAt =
+            view.posAtCoords({ left: point.x, top: point.y })?.pos ??
+            view.state.selection.from;
+          const nodes = sources.flatMap((src) => {
+            const node = image.createAndFill({ src, caption: "", ratio: 1 });
+            return node ? [node] : [];
+          });
+          if (!nodes.length) return;
+          view.dispatch(
+            view.state.tr
+              .replaceWith(insertAt, insertAt, Fragment.fromArray(nodes))
+              .scrollIntoView()
+          );
+        });
+      } catch (err) {
+        notify(`插入图片失败：${err}`, "error");
+      }
+      return;
+    }
+    if (samePath(md, path)) return;
 
     // 去重：已在列表中则仅切换
     const existingIdx = tabsModel.paths.findIndex((p) => samePath(p, md));

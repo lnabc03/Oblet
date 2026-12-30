@@ -1,5 +1,5 @@
 // 保存至 Obsidian Vault（批次 7.1）：把当前 md 原文复制到用户配置的 Vault 内目标文件夹。
-// 复制语义（原文件不动）；路径规整全兜底——使用者批示"带不带引号、正斜杠反斜杠均可"。
+// 复制语义（原文件不动）；文件系统路径保持不透明，由 Rust 解析与拼接。
 import { invoke } from "@tauri-apps/api/core";
 import { currentEditorSettings } from "../settings/typography";
 import { confirmDialog, notify } from "../notify";
@@ -43,16 +43,15 @@ export async function exportToVault(
     notify("请先到 设置 → 路径 填写另存目标文件夹", "warn");
     return;
   }
-  const dir = sanitizePathInput(raw);
-  if (!dir) {
+  const dir = raw;
+  if (!dir.trim()) {
     notify("另存路径为空，请到 设置 → 路径 检查", "warn");
     return;
   }
-  const fileName = filePath.split(/[\\/]/).pop() ?? "untitled.md";
   try {
     const dest = await invoke<string>("export_to_vault", {
       targetDir: dir,
-      fileName,
+      sourcePath: filePath,
       content,
       overwrite: false,
     });
@@ -61,14 +60,14 @@ export async function exportToVault(
     if (String(e) === "EXISTS") {
       // 自绘确认弹窗（原生 window.confirm 是浏览器默认样式，与设计语言不符）
       const ok = await confirmDialog(
-        `目标已存在同名文件：\n${dir}/${fileName}\n\n覆盖它吗？`,
+        "目标目录已存在同名文件。\n\n覆盖它吗？",
         "覆盖"
       );
       if (!ok) return;
       try {
         const dest = await invoke<string>("export_to_vault", {
           targetDir: dir,
-          fileName,
+          sourcePath: filePath,
           content,
           overwrite: true,
         });

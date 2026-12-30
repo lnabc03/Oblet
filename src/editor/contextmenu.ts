@@ -10,8 +10,9 @@ import { toggleCallout } from "./toolbar";
 import { hasFrontmatter, insertFrontmatter } from "./frontmatter";
 import { docHasLocalizableImages } from "./image-paths";
 import { notify, promptDialog } from "../notify";
-import { COARSE_POINTER, IS_MOBILE } from "../platform";
+import { COARSE_POINTER, IS_MOBILE, platform } from "../platform";
 import { getHtmlInlineSource, updateHtmlInlineSource } from "./html";
+import { closeContextMenuOnEscape } from "./contextmenu-escape";
 
 /** 导出动作回调（批次 7）：由 setup.ts 注入（插件内拿不到文件路径闭包） */
 let exportHandlers: {
@@ -120,7 +121,9 @@ const ITEMS: Item[] = [
         .then((text) => {
           if (text) v.dispatch(v.state.tr.insertText(text));
         })
-        .catch(() => notify("无法读取剪贴板，请用 Ctrl+V 粘贴", "warn"));
+        .catch(() =>
+          notify(`无法读取剪贴板，请用 ${platform.primaryShortcut("V")} 粘贴`, "warn")
+        );
     },
     enabled: (v) => v.editable,
   },
@@ -263,11 +266,7 @@ export function openMenu(x: number, y: number, entries: MenuEntry[]): () => void
   };
   const onKey = (e: KeyboardEvent) => {
     // preventDefault：安卓返回键桥以此判定"已消费"（菜单开着时不退页面）
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      close();
-    }
+    closeContextMenuOnEscape(e, () => menu.isConnected, close);
   };
   // 捕获阶段滚动（编辑器滚动容器是 .markdown-rendered，不冒泡到 window）
   const onScroll = () => close();

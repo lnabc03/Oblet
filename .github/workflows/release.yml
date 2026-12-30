@@ -232,3 +232,85 @@ jobs:
         with:
           files: release/Oblet-*-android-arm64.apk
           token: ${{ secrets.GITHUB_TOKEN }}
+
+  build-macos-arm64:
+    # macos-15 是 Apple Silicon runner；本项目不生成 Intel 或 Universal 资产。
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin
+
+      - name: Verify Apple Silicon toolchain
+        run: |
+          test "$(uname -m)" = "arm64"
+          rustc -vV | grep -q "host: aarch64-apple-darwin"
+
+      - name: Rust cache (registry + target)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          cache-all-crates: true
+
+      - run: npm ci
+      - run: npm test
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      # 未配置 Developer ID 和公证：使用完整 ad-hoc 应用包签名，仍不是受信任生产发行物。
+      - name: Build ad-hoc signed macOS arm64 app
+        run: npm run tauri build -- --target aarch64-apple-darwin --bundles app
+
+      # 使用 hdiutil 直接从暂存目录生成 DMG，避免 Finder AppleScript 阻塞 CI。
+      - name: Package and verify macOS assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER=$(node -p "JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version")
+          APP="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Oblet.app"
+          PREFIX="Oblet-${VER}-macOS-arm64"
+          test -d "$APP"
+          test -f "$APP/Contents/Resources/licenses/fonts/LXGWZhenKaiGB-OFL.txt"
+          test -f "$APP/Contents/Resources/licenses/fonts/JetBrainsMono-OFL.txt"
+          file "$APP/Contents/MacOS/oblet" | grep -q "Mach-O 64-bit executable arm64"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")" = "11.0"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep -q "Signature=adhoc"
+
+          mkdir -p release
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "release/${PREFIX}.zip"
+          STAGE=$(mktemp -d)
+          trap 'rm -rf "$STAGE"' EXIT
+          ditto "$APP" "$STAGE/Oblet.app"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname Oblet -srcfolder "$STAGE" -ov -format UDZO \
+            "release/${PREFIX}.dmg"
+
+          unzip -t "release/${PREFIX}.zip"
+          hdiutil verify "release/${PREFIX}.dmg"
+          (
+            cd release
+            shasum -a 256 "${PREFIX}.zip" "${PREFIX}.dmg" > "${PREFIX}.sha256"
+            shasum -a 256 -c "${PREFIX}.sha256"
+          )
+
+      - name: Extract release notes
+        run: node .github/extract-release-notes.mjs
+
+      - name: Upload macOS arm64 assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/Oblet-*-macOS-arm64.dmg
+            release/Oblet-*-macOS-arm64.zip
+            release/Oblet-*-macOS-arm64.sha256
+          body_path: release/release-notes.md
+          token: ${{ secrets.GITHUB_TOKEN }}

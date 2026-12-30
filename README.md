@@ -3,7 +3,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20%C2%B7%20Linux%20x86__64%20%C2%B7%20Android-0078D4)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
 
-轻量、快速的独立 Markdown 编辑器（Windows / Linux / Android）。双击 `.md` 即开即编辑，支持单窗口多标签页，不需要库（vault）、登录或联网，不收集任何数据。
+轻量、快速的独立 Markdown 编辑器（Windows / Linux / Android，另提供 macOS arm64 本地测试构建）。双击 `.md` 即开即编辑，支持单窗口多标签页，不需要库（vault）、登录或联网，不收集任何数据。
 
 内置 6 款白名单复刻主题，均支持深色 / 浅色 / 跟随系统。第一原则是**序列化保真**：保存不对 Markdown 原文做侵入性修改，与 Obsidian 双向编辑同一文件无损。
 
@@ -88,7 +88,15 @@
 
 APK 使用 CI 现场生成的 debug 密钥签名。覆盖安装若提示签名不一致，请先卸载旧版；文档内容不受影响。
 
-### 自行构建
+### macOS（Apple Silicon 测试构建）
+
+在 Apple Silicon Mac 上运行 `npm ci`，再运行
+`npm run tauri build -- --target aarch64-apple-darwin --bundles app`。
+应用位于 `src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Oblet.app`。
+本地构建使用 ad-hoc 签名，适用于开发和测试。设置保存在
+`~/Library/Application Support/com.oblet.app/data/settings.json`。
+
+## 自行构建
 
 ```bash
 npm install
@@ -109,27 +117,25 @@ npm run tauri android build -- --apk --target aarch64   # 产出 arm64 APK
 
 ## 快捷键（桌面端）
 
-| 快捷键        | 功能           |
-| ---------- | ------------ |
-| Ctrl+S     | 立即保存         |
-| Ctrl+P     | 导出为 PDF      |
-| Ctrl+O     | 保存至 Obsidian |
-| Ctrl+F     | 检索 / 替换      |
-| Ctrl+D     | 选中当前行        |
-| Ctrl+T     | 切换深浅模式       |
-| Ctrl+/     | 设置           |
-| Alt+P      | 窗口置顶         |
-| Alt+Left   | 上一个标签页       |
-| Alt+Right  | 下一个标签页       |
-| Ctrl+B     | 加粗           |
-| Ctrl+I     | 斜体           |
-| Ctrl+K     | 删除线          |
-| Ctrl+\`    | 行内代码         |
-| Ctrl+H     | 高亮           |
-| Alt+A      | Callout 包裹   |
-| Alt+1 \~ 6 | 一至六级标题       |
+| 功能 | macOS | Windows / Linux |
+| --- | --- | --- |
+| 保存 | Cmd+S | Ctrl+S |
+| 导出 PDF | Cmd+P | Ctrl+P |
+| 保存至 Vault | Cmd+Shift+S | Ctrl+O |
+| 检索 / 替换 | Cmd+F | Ctrl+F |
+| 设置 | Cmd+, | Ctrl+/ |
+| 选中当前行 | Ctrl+D | Ctrl+D |
+| 切换深浅模式 | Ctrl+T | Ctrl+T |
+| 删除线 | Ctrl+K | Ctrl+K |
+| 窗口置顶 | Cmd+Shift+P | Alt+P |
+| 上一个 / 下一个标签页 | Cmd+Shift+[ / ] | Alt+Left / Right |
+| 加粗 / 斜体 | Cmd+B / Cmd+I | Ctrl+B / Ctrl+I |
+| 行内代码 | Cmd+\` | Ctrl+\` |
+| 高亮 | Cmd+Shift+H | Ctrl+H |
+| Callout 包裹 | Cmd+Option+A | Alt+A |
+| 一至六级标题 | Cmd+1–6 | Alt+1–6 |
 
-标题键位固定为 Alt+1\~6，其余组合均可在设置中自定义：点击组合键后按新键位，Esc 取消，双击恢复默认。
+除标题组合外，其余组合均可在设置中自定义：点击组合键后按新键位，Esc 取消，双击恢复默认。
 
 ## 许可与致谢
 

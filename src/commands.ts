@@ -1,12 +1,17 @@
 // 快捷键系统（4.4）：命令注册表 + settings.json 键位覆盖 + window 捕获阶段统一派发
 // 设计文档已定不依赖 vault/hotkeys.json；键位覆盖存 settings.json editor.keymap
-// （命令 id → 组合串，如 "Ctrl+Shift+F"），未覆盖的命令用默认组合
+// （命令 id → 组合串，如 "Cmd+Shift+F"），未覆盖的命令用平台默认组合
 import { getSettings } from "./settings/typography";
+import {
+  platform,
+  resolveShortcut,
+  shouldHandleShortcutTarget,
+} from "./platform";
 
 export interface Command {
   id: string;
   title: string;
-  /** 默认组合（"Ctrl+S" 形）；覆盖见 settings editor.keymap */
+  /** 平台默认组合（"Cmd+S" / "Ctrl+S" 形）；覆盖见 settings editor.keymap */
   defaultCombo: string;
   run: () => void;
   /** false = 键位写死：设置列表不显示、keymap 覆盖不生效（默认 true） */
@@ -55,7 +60,7 @@ const NAMED = new Set([
   "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space",
 ]);
 
-/** KeyboardEvent → 规范化组合串（"Ctrl+Shift+A" 形）；纯修饰键返回 null。
+/** KeyboardEvent → 规范化组合串（"Cmd+Shift+A" / "Ctrl+Shift+A" 形）；纯修饰键返回 null。
  *  用 e.code 不用 e.key：中文输入法下字母/标点可能变全角（Ctrl+, 教训） */
 export function comboOf(e: KeyboardEvent): string | null {
   const code = e.code;
@@ -66,12 +71,15 @@ export function comboOf(e: KeyboardEvent): string | null {
   else if (NAMED.has(code) || /^F\d{1,2}$/.test(code)) key = code;
   if (!key) return null;
 
-  const parts: string[] = [];
-  if (e.ctrlKey || e.metaKey) parts.push("Ctrl");
-  if (e.altKey) parts.push("Alt");
-  if (e.shiftKey) parts.push("Shift");
-  parts.push(key);
-  return parts.join("+");
+  return platform.formatShortcut(
+    {
+      ctrl: e.ctrlKey,
+      meta: e.metaKey,
+      alt: e.altKey,
+      shift: e.shiftKey,
+    },
+    key
+  );
 }
 
 // ---------------------------------------------------------------- 覆盖缓存与派发
@@ -85,9 +93,11 @@ export function setKeymapOverrides(map: Record<string, string> | null | undefine
 
 /** 命令的当前生效组合（remappable=false 的命令忽略覆盖，默认写死） */
 export function effectiveCombo(cmd: Command): string {
-  return cmd.remappable === false
-    ? cmd.defaultCombo
-    : (overrides[cmd.id] ?? cmd.defaultCombo);
+  return resolveShortcut(
+    cmd.defaultCombo,
+    overrides[cmd.id],
+    cmd.remappable !== false
+  );
 }
 
 /** combo → command 反查表（覆盖优先；写死命令只挂默认组合） */
@@ -106,7 +116,7 @@ function comboMap(): Map<string, Command> {
   return map;
 }
 
-// 设置页"按下新组合"捕获模式：派发器静默，避免按 Ctrl+S 改键时触发保存
+// 设置页"按下新组合"捕获模式：派发器静默，避免录入组合时触发命令
 let captureActive = false;
 export function setKeymapCaptureActive(on: boolean) {
   captureActive = on;
@@ -123,11 +133,7 @@ export async function initKeymap(): Promise<void> {
       if (captureActive) return;
       // 焦点在输入控件/浮层里时格式化类快捷键不穿透到后台文档
       // （搜索框里按 Ctrl+B 不应把正文加粗；十轮引入格式化命令后必须有这道防线）
-      if (
-        e.target instanceof HTMLElement &&
-        e.target.closest("input, textarea, select, .settings-overlay")
-      )
-        return;
+      if (!shouldHandleShortcutTarget(e.target)) return;
       const combo = comboOf(e);
       if (!combo) return;
       const cmd = comboMap().get(combo);
