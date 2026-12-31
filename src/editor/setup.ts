@@ -45,7 +45,8 @@ import {
 } from "./html";
 import { tocPlugin } from "./toc";
 import { contextMenuPlugin, openMenu, setExportHandlers, type MenuEntry } from "./contextmenu";
-import { exportToVault, sanitizePathInput } from "./vault";
+import { exportToVault } from "./vault";
+import { normalizeUserDirectoryInput } from "../user-path";
 import { toolbarConfig, toggleCallout, toggleHighlight } from "./toolbar";
 import { obletCmTheme } from "./cm-theme";
 import { renderMermaidPreview, whenMermaidIdle } from "./mermaid";
@@ -248,9 +249,12 @@ export async function boot() {
     if (!clean) { notify("文件名不能为空", "warn"); return; }
     const fileName = clean.endsWith(".md") ? clean : `${clean}.md`;
     // 目标目录：右键传入目录优先 → 设置 new_note_dir（经规整管线）→ 平台默认目录兜底
-    let targetDir = dir ? sanitizePathInput(dir) : "";
-    if (!targetDir) {
-      targetDir = currentEditorSettings().new_note_dir ?? "";
+    let targetDir = normalizeUserDirectoryInput(dir, IS_MOBILE);
+    if (!targetDir.trim()) {
+      targetDir = normalizeUserDirectoryInput(
+        currentEditorSettings().new_note_dir ?? "",
+        IS_MOBILE
+      );
     }
     if (!targetDir.trim()) targetDir = await invoke<string>("get_desktop_dir").catch(() => "");
     if (!targetDir.trim()) { notify("无法确定新建目录，请到 设置 → 路径 填写", "warn"); return; }
