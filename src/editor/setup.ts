@@ -30,7 +30,6 @@ import {
   getSettings,
   initTypography,
   saveSettings,
-  resolveTheme,
   switchTypography,
 } from "../settings/typography";
 import { initSettingsUI } from "../settings/ui";
@@ -50,7 +49,8 @@ import { normalizeUserDirectoryInput } from "../user-path";
 import { watchFile } from "./file-watcher";
 import { toolbarConfig, toggleCallout, toggleHighlight } from "./toolbar";
 import { obletCmTheme } from "./cm-theme";
-import { renderMermaidPreview, whenMermaidIdle } from "./mermaid";
+import { renderMermaidPreview } from "./mermaid";
+import { printDocument } from "./print";
 import { confirmDialog, notify, promptDialog } from "../notify";
 import { registerCommand } from "../commands";
 import { platform } from "../platform";
@@ -104,62 +104,6 @@ const IMG_SLASH_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="24" heigh
 /** 路径归一化比较（拖放路径与登记路径可能一个规范化一个不曾） */
 function samePath(a: string, b: string) {
   return pathKey(a) === pathKey(b);
-}
-
-const nextAnimationFrame = () =>
-  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-/**
- * Crepe 为长文档里的代码块使用 IntersectionObserver 延迟装配 CodeMirror 与公式
- * 预览。打印媒体会展开整篇文档，却不会让视口外占位块进入观察范围，因此先逐个
- * 预热未装配块，再恢复用户的滚动位置。
- */
-async function primeLazyCodeBlocksForPrint() {
-  const scroller = document.querySelector<HTMLElement>(".markdown-rendered");
-  if (!scroller) return;
-
-  const origin = { left: scroller.scrollLeft, top: scroller.scrollTop };
-  // 不用 CSS :has()：项目最低支持 macOS 11，其旧版 WKWebView 可能拒绝该选择器。
-  const blocks = Array.from(
-    scroller.querySelectorAll<HTMLElement>(".milkdown-code-block")
-  ).filter((block) => block.querySelector(".milkdown-code-block-placeholder"));
-  for (const block of blocks) {
-    block.scrollIntoView({ block: "center", behavior: "auto" });
-    // IntersectionObserver、Vue NodeView、语言包与公式预览分属数个异步阶段。
-    // 留出少量帧让本地资源全部装配；总耗时仍低于离屏块 5 秒的回收延迟。
-    for (let frame = 0; frame < 12; frame += 1) {
-      await nextAnimationFrame();
-    }
-  }
-  scroller.scrollTo({ ...origin, behavior: "auto" });
-  await nextAnimationFrame();
-}
-
-let activePrintSnapshotCleanup: (() => void) | null = null;
-
-/** 固化完整文档 DOM，避免打印面板停留期间 Crepe 回收离屏 NodeView。 */
-function snapshotDocumentForPrint() {
-  activePrintSnapshotCleanup?.();
-  const source = document.querySelector<HTMLElement>(
-    ".markdown-rendered .ProseMirror"
-  );
-  if (!source) return;
-
-  const snapshot = source.cloneNode(true) as HTMLElement;
-  snapshot.classList.add("ob-print-document-snapshot");
-  snapshot.removeAttribute("contenteditable");
-  snapshot.setAttribute("aria-hidden", "true");
-  source.classList.add("ob-print-document-source");
-  source.insertAdjacentElement("afterend", snapshot);
-  const cleanup = () => {
-    snapshot.remove();
-    source.classList.remove("ob-print-document-source");
-    if (activePrintSnapshotCleanup === cleanup) activePrintSnapshotCleanup = null;
-  };
-  activePrintSnapshotCleanup = cleanup;
-  // WKWebView 的 afterprint 在系统面板刚打开时就可能触发，不能据此清理；下一次
-  // 导出会立即替换旧快照，长时间没有后续导出则延迟回收。
-  window.setTimeout(cleanup, 10 * 60_000);
 }
 
 // ---- 图片 src 解析（3.7）：网络/data 图原样放行；本地路径经 asset 协议转换 ----
@@ -1159,48 +1103,7 @@ export async function boot() {
     await new Promise((r) => setTimeout(r, 300));
   };
   const doPrint = () => {
-    void (async () => {
-      if (!platform.isMacOS) {
-        await mountAllCodeBlocks();
-        await whenMermaidIdle();
-        window.print();
-        return;
-      }
-
-      await primeLazyCodeBlocksForPrint();
-      await whenMermaidIdle();
-      snapshotDocumentForPrint();
-      const settings = currentEditorSettings();
-      const effect = platform.effectiveWindowEffect(settings.window_effect);
-      const effectOn = effect === platform.windowEffectKey;
-      const dark = resolveTheme(settings.theme_mode) === "dark";
-      let timer = 0;
-      const restore = () => {
-        window.clearTimeout(timer);
-        window.removeEventListener("afterprint", restore);
-        if (effectOn) {
-          document.body.classList.add("ob-vibrancy");
-          void invoke("set_window_effect", {
-            effect: platform.windowEffectKey,
-            dark,
-          }).catch(() => {
-            document.body.classList.remove("ob-vibrancy");
-          });
-        }
-      };
-      timer = window.setTimeout(restore, 30_000);
-      window.addEventListener("afterprint", restore);
-      if (effectOn) {
-        document.body.classList.remove("ob-vibrancy");
-        await invoke("set_window_effect", { effect: null, dark }).catch(() => {});
-      }
-      await nextAnimationFrame();
-      await nextAnimationFrame();
-      void invoke("print_window").catch((err) => {
-        restore();
-        notify(`打开打印对话框失败：${err}`, "error");
-      });
-    })();
+    void printDocument(mountAllCodeBlocks);
   };
   // v0.6.0 重命名当前文档：预填原文件名（去 .md），Rust rename_file 落盘并同步
   // 所有窗口 tab 路径与内容哈希，本地迁移缓存 key + path 闭包，监听自动适配（目录不变）
