@@ -1,6 +1,7 @@
 # Oblet
 
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20%C2%B7%20Linux%20x86__64%20%C2%B7%20Android-0078D4)
+[![CI](https://github.com/lnabc03/Oblet/actions/workflows/ci.yml/badge.svg)](https://github.com/lnabc03/Oblet/actions/workflows/ci.yml)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20%C2%B7%20Linux%20x86__64%20%C2%B7%20Android%20%C2%B7%20macOS%20arm64-0078D4)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
 
 轻量、快速的独立 Markdown 编辑器（Windows / Linux / Android，另提供 macOS arm64 本地测试构建）。双击 `.md` 即开即编辑，支持单窗口多标签页，不需要库（vault）、登录或联网，不收集任何数据。
@@ -86,9 +87,11 @@
 2. 首次启动按引导授予「所有文件访问」权限，用于读取 `/sdcard` 上的文档
 3. 从文件管理器选择 Oblet 打开 `.md`，或使用欢迎页的新建 / 打开 / 最近打开
 
-APK 使用 CI 现场生成的 debug 密钥签名。覆盖安装若提示签名不一致，请先卸载旧版；文档内容不受影响。
+Release 工作流优先使用仓库 secrets 中的持久化 keystore。未配置时会明确警告并回退到临时测试密钥，此时不同版本的 APK 不能直接覆盖升级，需先卸载旧版；文档内容不受影响。正式签名配置见 `docs/release.md`。
 
 ### macOS（Apple Silicon 测试构建）
+
+Release 工作流可生成 `Oblet-x.y.z-macOS-arm64.dmg`、ZIP 和 SHA-256，实际提供情况以对应 Release 为准。当前使用 ad-hoc 签名，未做 Developer ID 签名和 Apple 公证，仅用于开发测试。
 
 在 Apple Silicon Mac 上运行 `npm ci`，再运行
 `npm run tauri build -- --target aarch64-apple-darwin --bundles app`。
@@ -99,14 +102,24 @@ APK 使用 CI 现场生成的 debug 密钥签名。覆盖安装若提示签名�
 ## 自行构建
 
 ```bash
-npm install
+npm ci
 npm run tauri dev     # 桌面开发模式（热重载）
 npm run tauri build   # 按当前平台构建桌面包
 npm run tauri build -- --bundles appimage   # Linux x86_64 AppImage
 packaging/linux/pack-native.sh              # Linux x86_64 Arch 原生 tar.gz
 ```
 
-Android 端（需要 Android SDK + NDK，不锁版本、装最新即可，详见 `docs/android-dev-setup.md`）：
+生产构建会自动生成 npm、Cargo、主题和字体许可到未跟踪的 `public/licenses/`。日常提交前至少运行：
+
+```bash
+npm test
+npm run build
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+```
+
+Android 端（需要 Android SDK + NDK 27.2.12479018，详见 `docs/android-dev-setup.md`）：
 
 ```bash
 npm run tauri android dev                          # 模拟器/真机热重载
@@ -149,6 +162,7 @@ npm run tauri android build -- --apk --target aarch64   # 产出 arm64 APK
   - [Obsidian Nord](https://github.com/insanum/obsidian_nord)，MIT，作者 insanum
 - 悬浮目录外观参考自 Obsidian 插件 [Next TOC](https://github.com/Raven-Pensieve/obsidian-next-toc)（GPL-3.0），作者 RavenHogWarts
 - 构建于 [Milkdown](https://milkdown.dev/)、[CodeMirror](https://codemirror.net/)、[KaTeX](https://katex.org/)、[Tauri](https://tauri.app/) 之上
-- 发行包 `licenses/` 目录内含全部第三方许可文本
+- `npm run licenses` 生成 npm、Cargo、主题和字体许可清单；生产构建将其纳入应用资源，ZIP 和原生 tar 包另附带可直接读取的 `licenses/` 目录
+- 开发与贡献流程见 [CONTRIBUTING](CONTRIBUTING.md)，发版规则见 `docs/release.md`
 
 作者：弋鹓 | [lnabc03](https://github.com/lnabc03)

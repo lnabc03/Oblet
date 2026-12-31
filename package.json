@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "npm run licenses",
     "build": "tsc && vite build",
+    "licenses": "node .github/collect-licenses.mjs public/licenses",
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
@@ -36,6 +38,14 @@
   },
   "overrides": {
     "dompurify": "^3.5.1",
+    "es-toolkit": "1.53.1",
+    "parse5": "8.1.1",
+    "micromark-extension-math": {
+      "katex": "0.18.2"
+    },
+    "mermaid": {
+      "katex": "0.18.2"
+    },
     "semver": "7.8.6"
   }
 }

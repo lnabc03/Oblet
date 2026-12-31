@@ -1,133 +1,116 @@
-# tag 触发（v*）：Windows 绿色 zip + 单 exe、Linux AppImage + 原生 tar.gz、Android arm64 APK
-# 各平台发行物全部上传到同一个 GitHub Release
-# 缓存：sccache（Rust 编译单元级） + rust-cache（依赖 registry/target） + npm cache
+# 预检通过后并行构建各平台工件，全部成功才由一个 job 发布完整 Release。
 name: Release
 
 on:
   push:
     tags:
-      - "v*"
+      - "v*.*.*"
 
-# GITHUB_TOKEN 默认权限收紧后需显式声明：上传 release 资产要 contents: write
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build:
+  preflight:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Validate tag, versions and changelog
+        run: |
+          node .github/preflight-release.mjs "$GITHUB_REF_NAME"
+          test "$(git cat-file -t "$GITHUB_REF_NAME")" = "tag"
+      - run: npm test
+      - run: node .github/extract-release-notes.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-notes
+          path: release/release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  build-windows:
+    needs: preflight
     runs-on: windows-latest
+    timeout-minutes: 40
     env:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: "sccache"
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-
-      - name: Setup sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
-
-      - name: Rust cache (registry + target)
-        uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: mozilla-actions/sccache-action@d651010b8da762cde178750d8eda7b5febfe147a # v0.0.9
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           workspaces: src-tauri
           cache-all-crates: true
-
       - run: npm ci
-
-      # 只产出绿色 exe（发行物是 zip + 单 exe；msi 安装包不做，跳过 bundling）
       - run: npm run tauri build -- --no-bundle
-
-      # 组包 + 出口审计：干净暂存（exe + .github/ 下的 bat 源 + 现场收集的许可），
-      # 与本地同一口径（release/ 不入库，干净检出没有那些文件，不能从那里拷贝）
-      - name: Pack and audit zip
+      - name: Pack and audit ZIP
         run: |
           node .github/pack-zip.mjs
           node .github/audit-zip.mjs
-
-      # 同时发布单 exe（方便直接下载），以版本号重命名
-      - name: Copy standalone exe
+      - name: Stage Windows assets and checksums
         shell: bash
         run: |
+          set -euo pipefail
           VER=$(node -p "JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version")
           cp src-tauri/target/release/oblet.exe "release/Oblet-${VER}-win-x64.exe"
-
-      # 从 CHANGELOG.md 提取当前版本变更说明，作为 Release 正文（不再手动补 changelog）
-      - name: Extract release notes
-        run: node .github/extract-release-notes.mjs
-
-      - name: Upload to Release
-        uses: softprops/action-gh-release@v2
+          cd release
+          sha256sum "Oblet-${VER}-win-x64.zip" "Oblet-${VER}-win-x64.exe" > "Oblet-${VER}-win-x64.sha256"
+          sha256sum -c "Oblet-${VER}-win-x64.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          files: |
-            release/Oblet-*-win-x64.zip
-            release/Oblet-*-win-x64.exe
-          body_path: release/release-notes.md
-          token: ${{ secrets.GITHUB_TOKEN }}
+          name: oblet-win-x64
+          path: release/Oblet-*-win-x64*
+          if-no-files-found: error
+          retention-days: 7
 
-  # Linux x86_64 AppImage：Ubuntu 22.04 控制 glibc 基线，产物与 Windows/Android 同 tag 发布
-  linux:
+  build-linux:
+    needs: preflight
     runs-on: ubuntu-22.04
+    timeout-minutes: 40
     env:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: "sccache"
-      # CI 无 FUSE 时也能运行 linuxdeploy/appimagetool；只影响构建工具，不写入产物
       APPIMAGE_EXTRACT_AND_RUN: "1"
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-
-      - name: Setup sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
-
-      - name: Rust cache (registry + target)
-        uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: mozilla-actions/sccache-action@d651010b8da762cde178750d8eda7b5febfe147a # v0.0.9
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           workspaces: src-tauri
           cache-all-crates: true
           key: linux-x86_64
-
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            ca-certificates \
-            curl \
-            desktop-file-utils \
-            file \
-            libayatana-appindicator3-dev \
-            libfuse2 \
-            libgtk-3-dev \
-            librsvg2-dev \
-            libssl-dev \
-            libwebkit2gtk-4.1-dev \
-            libxdo-dev \
-            patchelf \
-            pkg-config \
+            build-essential ca-certificates curl desktop-file-utils file \
+            libayatana-appindicator3-dev libfuse2 libgtk-3-dev librsvg2-dev \
+            libssl-dev libwebkit2gtk-4.1-dev libxdo-dev patchelf pkg-config \
             shared-mime-info
-
       - run: npm ci
-
-      - name: Build x86_64 AppImage
-        run: npm run tauri build -- --bundles appimage
-
+      - run: npm run tauri build -- --bundles appimage
       - name: Verify and stage AppImage
         shell: bash
         run: |
@@ -136,140 +119,138 @@ jobs:
           BUNDLE_DIR=src-tauri/target/release/bundle/appimage
           SOURCE="$BUNDLE_DIR/Oblet_${VER}_amd64.AppImage"
           BASE="Oblet-${VER}-linux-x86_64.AppImage"
-          OUT="release/$BASE"
           test -x "$SOURCE"
           desktop-file-validate "$BUNDLE_DIR/Oblet.AppDir/Oblet.desktop"
           grep -q '^Exec=oblet %F$' "$BUNDLE_DIR/Oblet.AppDir/Oblet.desktop"
           test -s "$BUNDLE_DIR/Oblet.AppDir/usr/share/mime/packages/oblet-markdown.xml"
+          test -s "$BUNDLE_DIR/Oblet.AppDir/usr/bin/oblet"
+          test -s dist/licenses/MANIFEST.txt
           MISSING=$(ldd "$BUNDLE_DIR/Oblet.AppDir/usr/bin/oblet" | grep 'not found' || true)
           if [[ -n "$MISSING" ]]; then
             printf 'Missing AppImage libraries:\n%s\n' "$MISSING" >&2
             exit 1
           fi
           mkdir -p release
-          install -m 0755 "$SOURCE" "$OUT"
+          install -m 0755 "$SOURCE" "release/$BASE"
           (
             cd release
             sha256sum "$BASE" > "$BASE.sha256"
             sha256sum -c "$BASE.sha256"
           )
-          file "$OUT"
-
-      - name: Pack Arch native tarball
-        run: packaging/linux/pack-native.sh
-
-      - name: Upload Linux assets to Release
-        uses: softprops/action-gh-release@v2
+      - run: packaging/linux/pack-native.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          files: |
-            release/Oblet-*-linux-x86_64.AppImage
-            release/Oblet-*-linux-x86_64.AppImage.sha256
-            release/Oblet-*-linux-x86_64.tar.gz
-            release/Oblet-*-linux-x86_64.tar.gz.sha256
-          token: ${{ secrets.GITHUB_TOKEN }}
+          name: oblet-linux-x86_64
+          path: release/Oblet-*-linux-x86_64*
+          if-no-files-found: error
+          retention-days: 7
 
-  # 安卓 arm64 APK：gen/android 工程已入库，ubuntu-latest 预装 Android SDK
-  android:
-    runs-on: ubuntu-latest
+  build-android:
+    needs: preflight
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      NDK_VERSION: 27.2.12479018
     steps:
-      - uses: actions/checkout@v4
-
-      # runner 自带 JDK 已漂移到 25（class major 69），Gradle 8.14.3 只支持到 Java 24，
-      # 会在建脚本阶段崩 "Unsupported class file major version 69"。
-      # 取 Gradle 8.14.3 支持范围内的最新 LTS（21），避免跟随镜像漂移
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
-          java-version: '21'
-
-      - uses: actions/setup-node@v4
+          java-version: "21"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
-
-      - name: Install Rust (aarch64-android target)
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: stable
           targets: aarch64-linux-android
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           workspaces: src-tauri
           cache-all-crates: true
-
-      # NDK 不锁版本：直接用 runner 预装的最新版（tauri-cli 读 NDK_HOME）。
-      # 只补接许可，sdkmanager 不在 PATH，用绝对路径
-      - name: Accept Android SDK licenses
+          key: android-aarch64
+      - name: Install pinned Android NDK
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null
-
+          "$SDKMANAGER" "ndk;${NDK_VERSION}"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - run: npm ci
-
-      - name: Build APK (arm64 release)
-        run: npm run tauri android build -- --apk --target aarch64
-
-      # 侧载分发必须签名：CI 现场生成 debug 密钥签名（与本地 debug 签名同性质；
-      # 将来若上架/正式签名，换 secrets 里的真实 keystore 即可）
-      - name: Sign APK with CI debug key
+      - run: npm run tauri android build -- --apk --target aarch64
+      - name: Sign APK and generate SHA-256
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          keytool -genkeypair -v -keystore ci-debug.keystore -alias androiddebugkey \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass android -keypass android -dname "CN=Android Debug,O=Oblet CI,C=CN"
+          set -euo pipefail
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           VER=$(node -p "JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version")
+          UNSIGNED=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          OUT="release/Oblet-${VER}-android-arm64.apk"
           mkdir -p release
-          "$BT/apksigner" sign --ks ci-debug.keystore --ks-pass pass:android --key-pass pass:android \
-            --out "release/Oblet-${VER}-android-arm64.apk" \
-            src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
-          "$BT/apksigner" verify "release/Oblet-${VER}-android-arm64.apk"
-
-      # 第二 job 上传同一 release：action-gh-release 对已存在的 tag release 追加文件
-      - name: Upload APK to Release
-        uses: softprops/action-gh-release@v2
+          test -s "$UNSIGNED"
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            : "${ANDROID_KEYSTORE_PASSWORD:?Set ANDROID_KEYSTORE_PASSWORD}"
+            : "${ANDROID_KEY_ALIAS:?Set ANDROID_KEY_ALIAS}"
+            : "${ANDROID_KEY_PASSWORD:?Set ANDROID_KEY_PASSWORD}"
+            KEYSTORE=ci-release.keystore
+            trap 'rm -f "$KEYSTORE"' EXIT
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+            "$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+              --out "$OUT" "$UNSIGNED"
+          else
+            echo '::warning::ANDROID_KEYSTORE_BASE64 is not configured; using an ephemeral test key.'
+            KEYSTORE=ci-debug.keystore
+            trap 'rm -f "$KEYSTORE"' EXIT
+            keytool -genkeypair -v -keystore "$KEYSTORE" -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android -dname "CN=Android Debug,O=Oblet CI,C=CN"
+            "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
+              --out "$OUT" "$UNSIGNED"
+          fi
+          "$BT/apksigner" verify --print-certs "$OUT"
+          (
+            cd release
+            sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256"
+            sha256sum -c "$(basename "$OUT").sha256"
+          )
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          files: release/Oblet-*-android-arm64.apk
-          token: ${{ secrets.GITHUB_TOKEN }}
+          name: oblet-android-arm64
+          path: release/Oblet-*-android-arm64.apk*
+          if-no-files-found: error
+          retention-days: 7
 
   build-macos-arm64:
-    # macos-15 是 Apple Silicon runner；本项目不生成 Intel 或 Universal 资产。
+    needs: preflight
     runs-on: macos-15
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: stable
           targets: aarch64-apple-darwin
-
       - name: Verify Apple Silicon toolchain
         run: |
           test "$(uname -m)" = "arm64"
           rustc -vV | grep -q "host: aarch64-apple-darwin"
-
-      - name: Rust cache (registry + target)
-        uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           workspaces: src-tauri
           cache-all-crates: true
-
       - run: npm ci
-      - run: npm test
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
-
-      # 未配置 Developer ID 和公证：使用完整 ad-hoc 应用包签名，仍不是受信任生产发行物。
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Build ad-hoc signed macOS arm64 app
         run: npm run tauri build -- --target aarch64-apple-darwin --bundles app
-
-      # 使用 hdiutil 直接从暂存目录生成 DMG，避免 Finder AppleScript 阻塞 CI。
       - name: Package and verify macOS assets
         shell: bash
         run: |
@@ -278,22 +259,20 @@ jobs:
           APP="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Oblet.app"
           PREFIX="Oblet-${VER}-macOS-arm64"
           test -d "$APP"
+          test -s "$APP/Contents/Resources/licenses/MANIFEST.txt"
           test -f "$APP/Contents/Resources/licenses/fonts/LXGWZhenKaiGB-OFL.txt"
           test -f "$APP/Contents/Resources/licenses/fonts/JetBrainsMono-OFL.txt"
           file "$APP/Contents/MacOS/oblet" | grep -q "Mach-O 64-bit executable arm64"
           test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")" = "11.0"
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -dv --verbose=4 "$APP" 2>&1 | grep -q "Signature=adhoc"
-
           mkdir -p release
           ditto -c -k --sequesterRsrc --keepParent "$APP" "release/${PREFIX}.zip"
           STAGE=$(mktemp -d)
           trap 'rm -rf "$STAGE"' EXIT
           ditto "$APP" "$STAGE/Oblet.app"
           ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname Oblet -srcfolder "$STAGE" -ov -format UDZO \
-            "release/${PREFIX}.dmg"
-
+          hdiutil create -volname Oblet -srcfolder "$STAGE" -ov -format UDZO "release/${PREFIX}.dmg"
           unzip -t "release/${PREFIX}.zip"
           hdiutil verify "release/${PREFIX}.dmg"
           (
@@ -301,16 +280,40 @@ jobs:
             shasum -a 256 "${PREFIX}.zip" "${PREFIX}.dmg" > "${PREFIX}.sha256"
             shasum -a 256 -c "${PREFIX}.sha256"
           )
-
-      - name: Extract release notes
-        run: node .github/extract-release-notes.mjs
-
-      - name: Upload macOS arm64 assets
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          files: |
-            release/Oblet-*-macOS-arm64.dmg
-            release/Oblet-*-macOS-arm64.zip
-            release/Oblet-*-macOS-arm64.sha256
+          name: oblet-macos-arm64
+          path: release/Oblet-*-macOS-arm64*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [build-windows, build-linux, build-android, build-macos-arm64]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: oblet-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-notes
+          path: release
+      - run: node .github/preflight-release.mjs "$GITHUB_REF_NAME"
+      - run: node .github/verify-release-assets.mjs
+      - name: Publish complete Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: release/Oblet-*
           body_path: release/release-notes.md
+          fail_on_unmatched_files: true
           token: ${{ secrets.GITHUB_TOKEN }}

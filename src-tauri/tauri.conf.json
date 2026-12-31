@@ -13,7 +13,7 @@
     "windows": [],
     "macOSPrivateApi": true,
     "security": {
-      "csp": null,
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: tauri: data: blob: https: http:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; media-src 'self' asset: data: blob:; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'",
       "assetProtocol": {
         "enable": true,
         "scope": {
@@ -41,6 +41,7 @@
       }
     ],
     "resources": {
+      "../public/licenses/": "licenses/",
       "../public/fonts/README.md": "licenses/fonts/README.md",
       "../public/fonts/licenses/*.txt": "licenses/fonts/"
     },

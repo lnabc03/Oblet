@@ -1,5 +1,7 @@
 # Oblet Linux AppImage 适配调研（本机优先）
 
+> 状态：v0.10.0 实施与验收记录。后续 CI、许可和发版规则以 `Oblet-技术设计文档.md`、`release.md` 为准。
+
 > 调研日期：2026-12-19
 > 代码基线：`main@842a0ad`（调研时 Oblet v0.9.4），Linux 首发版本 v0.10.0
 > 首版验收环境：Arch Linux rolling、x86_64、niri、Wayland

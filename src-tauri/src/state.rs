@@ -51,8 +51,7 @@ impl AppState {
             .lock()
             .unwrap()
             .get(label)
-            .map(|(tabs, idx)| tabs.get(*idx).cloned())
-            .flatten()
+            .and_then(|(tabs, idx)| tabs.get(*idx).cloned())
     }
 
     /// 按登记路径反查窗口 label（遍历所有 tab 列表）
@@ -140,7 +139,7 @@ impl AppState {
         let new_key = canonical_key(new_path);
         {
             let mut map = self.windows.lock().unwrap();
-            for (_, (tabs, _)) in map.iter_mut() {
+            for (tabs, _) in map.values_mut() {
                 for p in tabs.iter_mut() {
                     if canonical_key(p) == old_key {
                         *p = new_path.to_string();

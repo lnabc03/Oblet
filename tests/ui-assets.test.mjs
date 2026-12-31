@@ -41,6 +41,18 @@ test("font license documents are copied into native application bundles", () => 
   );
 });
 
+test("WebView CSP blocks plugins and frames while retaining required local capabilities", () => {
+  const config = JSON.parse(text("src-tauri/tauri.conf.json"));
+  const csp = config.app.security.csp;
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /script-src 'self'/);
+  assert.match(csp, /connect-src 'self' ipc: http:\/\/ipc\.localhost/);
+  assert.match(csp, /object-src 'none'/);
+  assert.match(csp, /frame-src 'none'/);
+  assert.match(csp, /form-action 'none'/);
+  assert.doesNotMatch(csp, /unsafe-eval/);
+});
+
 test("TOC behavior and print hiding remain wired", () => {
   const setup = text("src/editor/setup.ts");
   const toc = text("src/editor/toc.ts");
@@ -58,7 +70,7 @@ test("TOC behavior and print hiding remain wired", () => {
 test("Vibrancy keeps transparent CSS scoped behind its body class", () => {
   const css = text("src/styles/obsidian-base.css");
   const typography = text("src/settings/typography.ts");
-  const setup = text("src/editor/setup.ts");
+  const printing = text("src/editor/print.ts");
   const nativeWindow = text("src-tauri/src/lib.rs");
   const nativeCommands = text("src-tauri/src/commands.rs");
   assert.match(css, /html:has\(body\.ob-vibrancy\)[\s\S]*background: transparent/);
@@ -71,21 +83,21 @@ test("Vibrancy keeps transparent CSS scoped behind its body class", () => {
   assert.match(nativeWindow, /\.theme\(Some\(tauri::Theme::Dark\)\)/);
   assert.match(nativeCommands, /NSVisualEffectMaterial::HudWindow/);
   assert.match(
-    setup,
+    printing,
     /effect: platform\.windowEffectKey,[\s\S]*\.catch\(\(\) => \{[\s\S]*classList\.remove\("ob-vibrancy"\)/,
   );
 });
 
 test("PDF export uses the native macOS WebView print entry", () => {
-  const setup = text("src/editor/setup.ts");
+  const printing = text("src/editor/print.ts");
   const css = text("src/styles/obsidian-base.css");
   const nativeCommands = text("src-tauri/src/commands.rs");
   const nativeWindow = text("src-tauri/src/lib.rs");
-  assert.match(setup, /invoke\("print_window"\)/);
-  assert.match(setup, /primeLazyCodeBlocksForPrint/);
-  assert.match(setup, /snapshotDocumentForPrint/);
-  assert.match(setup, /querySelectorAll<HTMLElement>\("\.milkdown-code-block"\)/);
-  assert.match(setup, /querySelector\("\.milkdown-code-block-placeholder"\)/);
+  assert.match(printing, /invoke\("print_window"\)/);
+  assert.match(printing, /primeLazyCodeBlocksForPrint/);
+  assert.match(printing, /snapshotDocumentForPrint/);
+  assert.match(printing, /querySelectorAll<HTMLElement>\("\.milkdown-code-block"\)/);
+  assert.match(printing, /querySelector\("\.milkdown-code-block-placeholder"\)/);
   assert.match(nativeCommands, /pub fn print_window[\s\S]*window\.print\(\)/);
   assert.match(nativeWindow, /commands::print_window/);
   assert.match(css, /@media print[\s\S]*\.milkdown-toolbar[\s\S]*display: none !important/);
@@ -97,7 +109,7 @@ test("PDF export uses the native macOS WebView print entry", () => {
 
 test("native file drops import images instead of leaving blob URLs", () => {
   const setup = text("src/editor/setup.ts");
-  const nativeCommands = text("src-tauri/src/commands.rs");
+  const nativeCommands = text("src-tauri/src/commands/images.rs");
   const nativeWindow = text("src-tauri/src/lib.rs");
   assert.match(setup, /onDragDropEvent[\s\S]*IMAGE_FILE_RE/);
   assert.match(setup, /invoke<string>\("import_image_asset", \{ sourcePath \}\)/);
@@ -105,5 +117,5 @@ test("native file drops import images instead of leaving blob URLs", () => {
   assert.match(setup, /replaceWith\(insertAt, insertAt, Fragment\.fromArray\(nodes\)\)/);
   assert.match(nativeCommands, /pub fn import_image_asset/);
   assert.match(nativeCommands, /write_image_asset\(Path::new\(&markdown\), name, &data\)/);
-  assert.match(nativeWindow, /commands::import_image_asset/);
+  assert.match(nativeWindow, /commands::images::import_image_asset/);
 });
