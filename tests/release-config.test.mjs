@@ -56,6 +56,13 @@ test("all GitHub Actions are pinned to immutable commit SHAs", () => {
   }
 });
 
+test("Cargo audit can publish checks with job-scoped permissions", () => {
+  const workflow = text(".github/workflows/ci.yml");
+  const auditJob = workflow.split("  cargo-audit:\n")[1];
+  assert.ok(auditJob);
+  assert.match(auditJob, /^    permissions:\n      contents: read\n      checks: write$/m);
+});
+
 test("release preflight and asset verification cover every published platform", () => {
   const workflow = text(".github/workflows/release.yml");
   assert.match(workflow, /preflight-release\.mjs "\$GITHUB_REF_NAME"/);
