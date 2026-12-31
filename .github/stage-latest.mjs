@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { verifyReleaseAssets } from "./verify-release-assets.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const releaseDir = join(root, "release");
@@ -20,14 +21,21 @@ const version = JSON.parse(
   readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8")
 ).version;
 const zipName = `Oblet-${version}-win-x64.zip`;
+const exeName = `Oblet-${version}-win-x64.exe`;
 const apkName = `Oblet-${version}-android-arm64.apk`;
+const apkShaName = `${apkName}.sha256`;
 const appImageName = `Oblet-${version}-linux-x86_64.AppImage`;
 const appImageShaName = `${appImageName}.sha256`;
 const nativeTarName = `Oblet-${version}-linux-x86_64.tar.gz`;
 const nativeTarShaName = `${nativeTarName}.sha256`;
+const macDmgName = `Oblet-${version}-macOS-arm64.dmg`;
+const macZipName = `Oblet-${version}-macOS-arm64.zip`;
+const macShaName = `Oblet-${version}-macOS-arm64.sha256`;
 const desktopTarget = join(releaseDir, "Oblet-latest-win-x64");
 const androidTarget = join(releaseDir, "Oblet-latest-android-arm64");
 const linuxTarget = join(releaseDir, "Oblet-latest-linux-x86_64");
+const macTarget = join(releaseDir, "Oblet-latest-macOS-arm64");
+mkdirSync(releaseDir, { recursive: true });
 const work = mkdtempSync(join(releaseDir, ".stage-latest-"));
 
 function run(command, args) {
@@ -68,22 +76,19 @@ try {
   const desktopNext = join(work, "win-x64");
   const androidNext = join(work, "android-arm64");
   const linuxNext = join(work, "linux-x86_64");
+  const macNext = join(work, "macOS-arm64");
   mkdirSync(download, { recursive: true });
   mkdirSync(desktopNext, { recursive: true });
   mkdirSync(androidNext, { recursive: true });
   mkdirSync(linuxNext, { recursive: true });
+  mkdirSync(macNext, { recursive: true });
 
   run("gh", [
     "release", "download", `v${version}`,
-    "--pattern", zipName,
-    "--pattern", apkName,
-    "--pattern", appImageName,
-    "--pattern", appImageShaName,
-    "--pattern", nativeTarName,
-    "--pattern", nativeTarShaName,
     "--clobber",
     "--dir", download,
   ]);
+  verifyReleaseAssets(download, version);
 
   const zipPath = join(download, zipName);
   const apkPath = join(download, apkName);
@@ -118,16 +123,22 @@ try {
     throw new Error("桌面 ZIP 中缺少有效的 oblet.exe");
   }
   copyFileSync(apkPath, join(androidNext, apkName));
+  copyFileSync(join(download, apkShaName), join(androidNext, apkShaName));
+  copyFileSync(join(download, exeName), join(desktopNext, exeName));
   if (sha256(apkPath) !== sha256(join(androidNext, apkName))) {
     throw new Error("安卓 APK 拷贝哈希不一致");
   }
 
   const appImageSha = stageCheckedLinuxAsset(appImageName, appImageShaName);
   const nativeTarSha = stageCheckedLinuxAsset(nativeTarName, nativeTarShaName);
+  for (const name of [macDmgName, macZipName, macShaName]) {
+    copyFileSync(join(download, name), join(macNext, name));
+  }
 
   syncDirectory(desktopNext, desktopTarget);
   syncDirectory(androidNext, androidTarget, true);
   syncDirectory(linuxNext, linuxTarget, true);
+  syncDirectory(macNext, macTarget, true);
   console.log(`desktop -> ${desktopTarget}`);
   console.log(`android -> ${join(androidTarget, apkName)}`);
   console.log(`android sha256 -> ${sha256(join(androidTarget, apkName))}`);
@@ -135,6 +146,7 @@ try {
   console.log(`linux appimage sha256 -> ${appImageSha}`);
   console.log(`linux native -> ${join(linuxTarget, nativeTarName)}`);
   console.log(`linux native sha256 -> ${nativeTarSha}`);
+  console.log(`macOS arm64 -> ${macTarget}`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
