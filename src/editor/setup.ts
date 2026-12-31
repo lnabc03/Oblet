@@ -47,6 +47,7 @@ import { tocPlugin } from "./toc";
 import { contextMenuPlugin, openMenu, setExportHandlers, type MenuEntry } from "./contextmenu";
 import { exportToVault } from "./vault";
 import { normalizeUserDirectoryInput } from "../user-path";
+import { watchFile } from "./file-watcher";
 import { toolbarConfig, toggleCallout, toggleHighlight } from "./toolbar";
 import { obletCmTheme } from "./cm-theme";
 import { renderMermaidPreview, whenMermaidIdle } from "./mermaid";
@@ -909,7 +910,7 @@ export async function boot() {
   // 否则它会带着 create 期的瞬态内容在 500ms 后误触发一次落盘
   dirty = false;
   window.clearTimeout(saveTimer);
-  await invoke("watch_file", { path });
+  await watchFile(path);
 
   // 格式化快捷键（十轮 #4）：经命令注册表统一派发（捕获阶段拦截 + preventDefault，
   // PM 收不到按键，不会与 Milkdown 内置 Mod-b/Mod-i 重复触发）；默认组合可在设置中覆盖。
@@ -1225,7 +1226,7 @@ export async function boot() {
       });
       tabsModel.renamePath(path, result.tabs, result.active_index);
       path = result.path;
-      void invoke("watch_file", { path: result.path }).catch(() => {});
+      void watchFile(result.path);
       notify("已重命名");
     } catch (e) {
       if (String(e) === "EXISTS") notify("目标已存在同名文件", "warn");

@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::state::{canonical_key, fnv1a, AppState};
+use crate::storage::atomic_write_file;
 use notify::{RecursiveMode, Watcher};
 use tauri::State;
 
@@ -265,25 +266,6 @@ fn ensure_writable_source(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn atomic_write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let dir = path.parent().ok_or("非法路径")?;
-    let tmp = dir.join(format!(
-        ".oblet-tmp-{}",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("untitled")
-    ));
-    fs::write(&tmp, bytes).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("写入临时文件失败: {e}")
-    })?;
-    // 临时文件与目标文件同目录；rename 失败时保留原文件，不退化为直接覆盖。
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("落盘失败: {e}")
-    })
-}
-
 /// 原子写入：临时文件 + rename；换行符跟随原文件
 #[tauri::command]
 pub fn write_file(
@@ -324,36 +306,54 @@ pub fn watch_file(
         .filter_map(|p| Path::new(p).parent().map(|d| d.to_path_buf()))
         .collect();
 
-    // 新旧目录 diff：新增的 watch，不再需要的 unwatch
     let old_dirs = state
         .watched
         .lock()
         .unwrap()
-        .insert(label.clone(), dirs.clone())
+        .get(&label)
+        .cloned()
         .unwrap_or_default();
+    let mut effective_dirs = old_dirs.clone();
+    let mut failures = Vec::new();
 
-    let mut guard = state.watcher.lock().unwrap();
-    if let Some(w) = guard.as_mut() {
+    {
+        let mut guard = state.watcher.lock().unwrap();
+        let Some(watcher) = guard.as_mut() else {
+            return Err("文件监听器不可用，外部修改将无法自动刷新".to_string());
+        };
+        // 只登记成功 watch 的目录；失败目录会在下次切换标签时重试。
         for dir in dirs.difference(&old_dirs) {
-            let _ = w.watch(dir, RecursiveMode::NonRecursive);
+            match watcher.watch(dir, RecursiveMode::NonRecursive) {
+                Ok(()) => {
+                    effective_dirs.insert(dir.clone());
+                }
+                Err(error) => failures.push(format!("{}: {error}", dir.display())),
+            }
         }
-        // 解除不再需要的目录（且无其他窗口监听）
+        // 解除不再需要的目录（且无其他窗口监听）。unwatch 失败仅影响资源回收，
+        // 状态仍按用户当前标签更新，事件回调会继续按实际文件列表过滤。
         for old_dir in old_dirs.difference(&dirs) {
+            effective_dirs.remove(old_dir);
             let still_needed = state
                 .watched
                 .lock()
                 .unwrap()
-                .values()
-                .any(|d| d.contains(old_dir));
+                .iter()
+                .any(|(other_label, dirs)| other_label != &label && dirs.contains(old_dir));
             if !still_needed {
-                let _ = w.unwatch(old_dir);
+                if let Err(error) = watcher.unwatch(old_dir) {
+                    eprintln!("解除目录监听失败 {}: {error}", old_dir.display());
+                }
             }
         }
-    } else {
-        // watcher 初始化失败（罕见），只更新登记无需报错
-        state.watched.lock().unwrap().insert(label, dirs);
     }
-    Ok(())
+
+    state.watched.lock().unwrap().insert(label, effective_dirs);
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("监听目录失败: {}", failures.join("; ")))
+    }
 }
 
 // 窗口材质效果统一走一个命令：Windows=Mica，macOS=Vibrancy。
@@ -924,9 +924,19 @@ mod tests {
         assert!(payload.readonly_reason.unwrap().contains("权限"));
         assert!(ensure_writable_source(&path).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"unchanged\n");
-        let mut permissions = fs::metadata(&path).unwrap().permissions();
-        permissions.set_readonly(false);
-        fs::set_permissions(&path, permissions).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = fs::metadata(&path).unwrap().permissions();
+            permissions.set_mode(0o600);
+            fs::set_permissions(&path, permissions).unwrap();
+        }
+        #[cfg(not(unix))]
+        {
+            let mut permissions = fs::metadata(&path).unwrap().permissions();
+            permissions.set_readonly(false);
+            fs::set_permissions(&path, permissions).unwrap();
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

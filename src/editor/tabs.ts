@@ -10,6 +10,7 @@ import { currentEditorSettings } from "../settings/typography";
 import { platform } from "../platform";
 
 import { pathKey } from "./image-paths";
+import { watchFile } from "./file-watcher";
 
 // ---- 类型 ----
 
@@ -395,5 +396,5 @@ export async function switchToTab(
 
   // 9. 通知 Rust 侧
   await invoke("switch_tab", { index: newIndex }).catch(() => {});
-  await invoke("watch_file", { path: targetPath }).catch(() => {});
+  await watchFile(targetPath);
 }

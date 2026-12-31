@@ -2,9 +2,12 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use tauri::AppHandle;
 #[cfg(not(target_os = "windows"))]
 use tauri::Manager;
+
+static SETTINGS_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct EditorSetting {
@@ -136,14 +139,14 @@ pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
 
 #[tauri::command]
 pub fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
+    let _guard = SETTINGS_WRITE_LOCK
+        .lock()
+        .map_err(|_| "设置写入锁不可用".to_string())?;
     let dir = data_dir(&app)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let p = dir.join("settings.json");
-    let tmp = dir.join(".settings.json.tmp");
     let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
-    fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
-    Ok(())
+    crate::storage::atomic_write_file(&p, text.as_bytes())
 }
 
 /// 记录最近打开文件（置顶去重，封顶 10）。历史是辅助数据，任何失败都静默，不阻断主流程

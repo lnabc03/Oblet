@@ -1,6 +1,7 @@
 mod commands;
 mod settings;
 mod state;
+mod storage;
 
 #[cfg(desktop)]
 use notify::EventKind;
@@ -13,6 +14,10 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 #[cfg(desktop)]
 use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
+
+// release 才注册单实例插件；debug 下匿名引用避免新版 Cargo 误报未使用依赖。
+#[cfg(all(debug_assertions, desktop))]
+use tauri_plugin_single_instance as _;
 
 /// 内嵌 .md 文件关联图标（打进 exe，首次启动释放到同级目录供 register-md.bat 使用）
 #[cfg(windows)]
