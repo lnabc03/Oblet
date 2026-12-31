@@ -41,6 +41,18 @@ test("font license documents are copied into native application bundles", () => 
   );
 });
 
+test("WebView CSP blocks plugins and frames while retaining required local capabilities", () => {
+  const config = JSON.parse(text("src-tauri/tauri.conf.json"));
+  const csp = config.app.security.csp;
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /script-src 'self'/);
+  assert.match(csp, /connect-src 'self' ipc: http:\/\/ipc\.localhost/);
+  assert.match(csp, /object-src 'none'/);
+  assert.match(csp, /frame-src 'none'/);
+  assert.match(csp, /form-action 'none'/);
+  assert.doesNotMatch(csp, /unsafe-eval/);
+});
+
 test("TOC behavior and print hiding remain wired", () => {
   const setup = text("src/editor/setup.ts");
   const toc = text("src/editor/toc.ts");
