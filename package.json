@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "npm run licenses",
     "build": "tsc && vite build",
+    "licenses": "node .github/collect-licenses.mjs public/licenses",
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",

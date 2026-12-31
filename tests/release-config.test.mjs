@@ -24,24 +24,44 @@ test("release version metadata and macOS deployment floor stay aligned", () => {
 test("release workflow preserves Windows assets and adds macOS arm64 assets", () => {
   const workflow = text(".github/workflows/release.yml");
   assert.match(workflow, /runs-on: windows-latest/);
-  assert.match(workflow, /release\/Oblet-\*-win-x64\.zip/);
-  assert.match(workflow, /release\/Oblet-\*-win-x64\.exe/);
+  assert.match(workflow, /release\/Oblet-\*-win-x64\*/);
+  assert.match(workflow, /Oblet-\$\{VER\}-win-x64\.zip/);
+  assert.match(workflow, /Oblet-\$\{VER\}-win-x64\.exe/);
   assert.match(workflow, /runs-on: macos-15/);
   assert.match(workflow, /--target aarch64-apple-darwin --bundles app/);
   assert.doesNotMatch(workflow, /--no-sign/);
   assert.match(workflow, /codesign --verify --deep --strict/);
   assert.match(workflow, /target\/aarch64-apple-darwin\/release\/bundle\/macos\/Oblet\.app/);
   assert.match(workflow, /Oblet-\$\{VER\}-macOS-arm64/);
-  assert.match(workflow, /release\/Oblet-\*-macOS-arm64\.dmg/);
-  assert.match(workflow, /release\/Oblet-\*-macOS-arm64\.zip/);
-  assert.match(workflow, /release\/Oblet-\*-macOS-arm64\.sha256/);
+  assert.match(workflow, /release\/Oblet-\*-macOS-arm64\*/);
+  assert.match(workflow, /shasum -a 256 "\$\{PREFIX\}\.zip" "\$\{PREFIX\}\.dmg"/);
 });
 
-test("both release jobs retain CHANGELOG-derived release notes", () => {
+test("release notes and platform artifacts converge in one guarded publish job", () => {
   const workflow = text(".github/workflows/release.yml");
-  assert.equal(
-    workflow.match(/node \.github\/extract-release-notes\.mjs/g)?.length,
-    2,
-  );
-  assert.equal(workflow.match(/body_path: release\/release-notes\.md/g)?.length, 2);
+  assert.equal(workflow.match(/node \.github\/extract-release-notes\.mjs/g)?.length, 1);
+  assert.equal(workflow.match(/body_path: release\/release-notes\.md/g)?.length, 1);
+  assert.match(workflow, /needs: \[build-windows, build-linux, build-android, build-macos-arm64\]/);
+  assert.match(workflow, /pattern: oblet-\*/);
+  assert.match(workflow, /merge-multiple: true/);
+  assert.match(workflow, /fail_on_unmatched_files: true/);
+  assert.match(workflow, /environment: release/);
+});
+
+test("all GitHub Actions are pinned to immutable commit SHAs", () => {
+  for (const file of [".github/workflows/ci.yml", ".github/workflows/release.yml"]) {
+    const refs = [...text(file).matchAll(/uses:\s*([^\s#]+)/g)].map((match) => match[1]);
+    assert.ok(refs.length > 0);
+    for (const ref of refs) assert.match(ref, /@[a-f0-9]{40}$/, `${file}: ${ref}`);
+  }
+});
+
+test("release preflight and asset verification cover every published platform", () => {
+  const workflow = text(".github/workflows/release.yml");
+  assert.match(workflow, /preflight-release\.mjs "\$GITHUB_REF_NAME"/);
+  assert.match(workflow, /git cat-file -t/);
+  assert.match(workflow, /verify-release-assets\.mjs/);
+  assert.match(workflow, /win-x64\.sha256/);
+  assert.match(workflow, /sha256sum "\$\(basename "\$OUT"\)" > "\$\(basename "\$OUT"\)\.sha256"/);
+  assert.match(workflow, /licenses\/MANIFEST\.txt/);
 });
