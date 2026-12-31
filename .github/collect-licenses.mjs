@@ -83,9 +83,10 @@ function copyLicenseFiles(dir, name, version, category, metadata = {}) {
   missing.push(`${category}/${name}@${version}`);
 }
 
+const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
 let npmOutput = "";
 try {
-  npmOutput = execFileSync("npm", ["ls", "--omit=dev", "--all", "--parseable"], {
+  npmOutput = execFileSync(npmCommand, ["ls", "--omit=dev", "--all", "--parseable"], {
     cwd: root,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
