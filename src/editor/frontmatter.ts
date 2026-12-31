@@ -35,6 +35,10 @@ export const frontmatterRemark = $remark(
   'yaml'
 )
 
+/** 编辑器内部统一使用 LF；Rust 落盘时再恢复原文件的 LF/CRLF 风格。 */
+export const normalizeFrontmatterNewlines = (value: string): string =>
+  value.replace(/\r\n?/g, '\n')
+
 export const frontmatterSchema = $nodeSchema('frontmatter', () => ({
   content: 'text*',
   group: 'block',
@@ -53,7 +57,7 @@ export const frontmatterSchema = $nodeSchema('frontmatter', () => ({
       // 而触发假保存；getMarkdown 混排 \r\n 击穿"与磁盘一致不写回"防线。
       // 文档内统一 LF，落盘时由 Rust 侧按原文件换行符还原 CRLF。
       state.openNode(type)
-      if (value) state.addText(value.replace(/\r\n?/g, '\n'))
+      if (value) state.addText(normalizeFrontmatterNewlines(value))
       state.closeNode()
     },
   },
@@ -76,7 +80,7 @@ interface FmRow {
 // 防御性剥离 \r：正常路径文档内已无 \r（parseMarkdown 归一化），
 // 但粘贴等路径仍可能带入；.* 不吃 \r，带 \r 的行会失配降级 fm-raw
 const parseFmRows = (text: string): FmRow[] =>
-  text.replace(/\r\n?/g, '\n').split('\n').map((line) => {
+  normalizeFrontmatterNewlines(text).split('\n').map((line) => {
     const m = /^([^:#\s][^:]*):\s?(.*)$/.exec(line)
     return m ? { key: (m[1] as string).trim(), value: m[2] as string } : { key: null, value: line }
   })

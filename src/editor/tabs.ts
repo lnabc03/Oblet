@@ -7,6 +7,7 @@ import { Plugin, PluginKey, TextSelection } from "@milkdown/prose/state";
 import type { Crepe } from "@milkdown/crepe";
 import { confirmDialog, notify } from "../notify";
 import { currentEditorSettings } from "../settings/typography";
+import { platform } from "../platform";
 
 import { pathKey } from "./image-paths";
 
@@ -209,12 +210,12 @@ export function createTabArrows(container: HTMLElement) {
   const left = document.createElement("div");
   left.className = "tab-arrow-left tab-arrow-hidden";
   left.innerHTML = ARROW_LEFT_SVG;
-  left.title = "上一个标签页 (Alt+Left)";
+  left.title = `上一个标签页 (${platform.shortcutFor("prev-tab")})`;
 
   const right = document.createElement("div");
   right.className = "tab-arrow-right tab-arrow-hidden";
   right.innerHTML = ARROW_RIGHT_SVG;
-  right.title = "下一个标签页 (Alt+Right)";
+  right.title = `下一个标签页 (${platform.shortcutFor("next-tab")})`;
 
   container.appendChild(left);
   container.appendChild(right);

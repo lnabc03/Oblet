@@ -4,7 +4,7 @@
   https://github.com/krios2146/obsidian-github
 */
 /*
-  
+
   Oblet 原生主题：GitHub Theme（深/浅双模）
   本文件由 scripts/theme-distill.mjs 从 ref/themes/github.css 蒸馏生成：
   死规则（Obsidian 外壳/不支持特性）已按运行时探测剔除，变量经传递闭包剪枝，
@@ -128,10 +128,10 @@ body.ob-t-github.theme-dark {color-scheme: dark;--rgb-hover: 177, 186, 196;--col
 
 body.ob-t-github.theme-light {color-scheme: light;--rgb-hover: 208, 215, 222;--color-red: #cf222e;--color-green: #0cb54f;--color-orange: #d96c00;--color-yellow: #BD8E37;--color-cyan: #2db7b5;--color-blue: #086DDD;--color-purple: #876be0;--color-pink: #C32B74;--color-base-00: #ffffff;--color-base-10: #f6f8fa;--color-base-20: #f6f8fa;--color-base-30: #d0d7de;--color-base-50: #6e7781;--color-base-60: #707070;--color-base-70: #57606a;--color-base-100: #24292f;--text-highlight-bg: rgba(255, 208, 0, 0.4);--inline-code-background: #aeb8c133;--h1-color-theme: var(--text-normal);--h2-color-theme: var(--text-normal);--h3-color-theme: var(--text-normal);--h4-color-theme: var(--text-normal);--h5-color-theme: var(--text-normal);--h6-color-theme: var(--text-normal);--background-modifier-hover-alpha: 0.32;
 }
-body.ob-t-github .markdown-rendered td, 
+body.ob-t-github .markdown-rendered td,
 body.ob-t-github .markdown-rendered th {
     padding: var(--size-2-3) var(--size-4-3);
-} 
+}
 body.ob-t-github .markdown-rendered th {
     text-align: center;
 }

@@ -2,6 +2,7 @@
 // CSS 顺序敏感：Crepe 样式最先，obsidian-base.css 在其后压制 Crepe reset 的 px 钉值，
 // 蒸馏主题（全部带 body.ob-t-<id> 门控，共存互不泄漏）随后，toc.css 最后
 import "@milkdown/crepe/theme/common/style.css";
+import "./styles/fonts.css";
 import "./styles/obsidian-base.css";
 import "./styles/theme-anuppuccin.css";
 import "./styles/theme-atom.css";

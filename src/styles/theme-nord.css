@@ -4,7 +4,7 @@
   https://github.com/insanum/obsidian_nord
 */
 /*
-  
+
   Oblet 原生主题：Obsidian Nord（深/浅双模）
   本文件由 scripts/theme-distill.mjs 从 ref/themes/nord.css 蒸馏生成：
   死规则（Obsidian 外壳/不支持特性）已按运行时探测剔除，变量经传递闭包剪枝，
@@ -141,7 +141,7 @@ body.ob-t-nord table
     border: 1px solid var(--background-secondary) !important;
     border-collapse: collapse;
 }
-  
+
 body.ob-t-nord th
 {
     font-weight: 600 !important;

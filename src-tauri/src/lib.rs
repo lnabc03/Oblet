@@ -9,8 +9,10 @@ use state::AppState;
 use state::{fnv1a, window_label_for};
 #[cfg(desktop)]
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager};
 #[cfg(desktop)]
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
 
 /// 内嵌 .md 文件关联图标（打进 exe，首次启动释放到同级目录供 register-md.bat 使用）
 #[cfg(windows)]
@@ -35,6 +37,89 @@ fn read_allow_multi_window(app: &AppHandle) -> bool {
     settings::get_settings(app.clone())
         .map(|s| s.editor.allow_multi_window.unwrap_or(false))
         .unwrap_or(false)
+}
+
+/// Finder 的 Open With 通过 macOS RunEvent::Opened 到达，可能早于 WebView 监听器。
+/// 先缓存，前端完成事件接线后一次性取走，避免冷启动丢文件。
+#[derive(Default)]
+struct OpenedFiles(Mutex<OpenedFilesState>);
+
+#[derive(Default)]
+struct OpenedFilesState {
+    pending: Vec<String>,
+    frontend_ready: bool,
+}
+
+#[tauri::command]
+fn take_opened_files(app: AppHandle) -> Vec<String> {
+    let state = app.state::<OpenedFiles>();
+    let mut opened = state.0.lock().unwrap();
+    opened.frontend_ready = true;
+    std::mem::take(&mut opened.pending)
+}
+
+/// 前端可用后让 Rust 按单/多窗口设置路由 Finder 热启动文件。
+#[tauri::command]
+fn open_file(app: AppHandle, path: String) {
+    #[cfg(desktop)]
+    open_or_focus(&app, &path);
+    #[cfg(mobile)]
+    let _ = (app, path);
+}
+
+#[cfg(desktop)]
+fn build_window(app: &AppHandle, label: &str, title: &str) -> tauri::Result<tauri::WebviewWindow> {
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title(title)
+        .inner_size(960.0, 720.0)
+        .transparent(!cfg!(target_os = "linux"));
+    #[cfg(target_os = "macos")]
+    let builder = builder.theme(Some(tauri::Theme::Dark));
+    // macOS 首窗必须立即可见，否则应用激活期间可能停留在无窗口状态。
+    #[cfg(target_os = "macos")]
+    let builder = builder.visible(true);
+    // Windows 保留首帧揭窗策略，避免透明 WebView2 启动白屏。
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.visible(false);
+
+    let window = builder.build()?;
+    let _ = state::FIRST_WINDOW_BUILT_MS.set(state::epoch_ms());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let fallback = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            if !fallback.is_visible().unwrap_or(true) {
+                let _ = fallback.show();
+            }
+        });
+    }
+    Ok(window)
+}
+
+/// 激活已有窗口；若所有窗口都已关闭，则创建新的起始页窗口。
+#[cfg(desktop)]
+#[cfg_attr(debug_assertions, allow(dead_code))]
+fn focus_or_create_empty(app: &AppHandle) {
+    let windows = app.webview_windows();
+    let target = windows
+        .iter()
+        .find(|(_, window)| window.is_focused().unwrap_or(false))
+        .or_else(|| {
+            windows
+                .iter()
+                .find(|(_, window)| window.is_visible().unwrap_or(false))
+        })
+        .or_else(|| windows.iter().next());
+    if let Some((_label, window)) = target {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return;
+    }
+    if let Err(error) = build_window(app, "main", "Oblet") {
+        eprintln!("创建窗口失败: {error}");
+    }
 }
 
 /// 打开文件对应窗口；已打开则聚焦。
@@ -84,9 +169,9 @@ fn open_or_focus(app: &AppHandle, path: &str) {
         if let Some((_label, win)) = target {
             let _ = win.unminimize();
             let _ = win.set_focus();
-            // emit 全局事件通知前端追加 tab
+            // 通知前台窗口追加 tab
             let payload = serde_json::json!({ "path": path });
-            let _ = app.emit("add-tab", payload);
+            let _ = win.emit("add-tab", payload);
             return;
         }
     }
@@ -97,28 +182,10 @@ fn open_or_focus(app: &AppHandle, path: &str) {
         .unwrap_or("Oblet")
         .to_string();
 
-    match WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
-        .title(format!("Oblet - {title}"))
-        .inner_size(960.0, 720.0)
-        // Windows/macOS 保留透明窗口；Linux 首版使用不透明窗口规避合成器差异。
-        .transparent(!cfg!(target_os = "linux"))
-        // 初始隐藏：透明窗口在 WebView2 就绪到首帧 paint 之间会白屏/透屏，
-        // 前端 splash 画好一帧后调 show() 揭窗（main.ts 双 rAF）
-        .visible(false)
-        .build()
-    {
-        Ok(win) => {
+    match build_window(app, &label, &format!("Oblet - {title}")) {
+        Ok(_) => {
             app.state::<AppState>().register(&label, path);
-            // 首窗由 Rust 直接登记，不经过前端 add_tab；最近历史需在此同步记录。
             settings::note_recent_file(app, path);
-            let _ = state::FIRST_WINDOW_BUILT_MS.set(state::epoch_ms());
-            // 兜底：前端加载异常永远不来 show 时，3s 后强制显示，避免幽灵进程
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs(3));
-                if !win.is_visible().unwrap_or(true) {
-                    let _ = win.show();
-                }
-            });
         }
         Err(e) => eprintln!("创建窗口失败: {e}"),
     }
@@ -251,21 +318,7 @@ fn desktop_setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
         if let Some(dir) = new_dir_arg_from(&argv) {
             *app.state::<AppState>().pending_new_dir.lock().unwrap() = Some(dir);
         }
-        // 无参数启动：开一个空窗口（同 open_or_focus：初始隐藏 + 3s 兜底）
-        let win =
-            WebviewWindowBuilder::new(app.handle(), "main", WebviewUrl::App("index.html".into()))
-                .title("Oblet")
-                .inner_size(960.0, 720.0)
-                .transparent(!cfg!(target_os = "linux"))
-                .visible(false)
-                .build()?;
-        let _ = state::FIRST_WINDOW_BUILT_MS.set(state::epoch_ms());
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(3));
-            if !win.is_visible().unwrap_or(true) {
-                let _ = win.show();
-            }
-        });
+        build_window(app.handle(), "main", "Oblet")?;
     }
     Ok(())
 }
@@ -284,7 +337,9 @@ pub fn run() {
         // 第二实例启动：唤醒已有窗口或新开窗口
         if let Some(path) = md_arg_from(&argv, &cwd) {
             open_or_focus(app, &path);
-        } else if let Some(dir) = new_dir_arg_from(&argv) {
+            return;
+        }
+        if let Some(dir) = new_dir_arg_from(&argv) {
             // 右键「新建 Markdown 文档」：通知前台窗口弹命名框（定向 emit 避免多窗口重复弹）
             let target = app
                 .webview_windows()
@@ -300,26 +355,30 @@ pub fn run() {
                 let _ = win.set_focus();
                 let _ = win.emit("new-note-at", dir);
             }
-        } else if let Some(win) = app.get_webview_window("main") {
-            let _ = win.set_focus();
+            return;
         }
+        focus_or_create_empty(app);
     }));
     builder
         .plugin(tauri_plugin_opener::init())
         // 桌面「打开文件」欢迎页按钮的原生文件对话框（与移动端 SAF 入口对齐）
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .manage(OpenedFiles::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_window_file,
             commands::get_boot_marks,
+            commands::print_window,
             commands::set_window_file,
             commands::read_file,
             commands::write_file,
             commands::watch_file,
             commands::set_window_effect,
+            commands::resolve_image_path,
             commands::save_image_asset,
             commands::probe_image_path,
             commands::localize_image_assets,
+            commands::import_image_asset,
             commands::export_to_vault,
             commands::create_note,
             commands::rename_file,
@@ -332,7 +391,17 @@ pub fn run() {
             commands::switch_tab,
             settings::get_settings,
             settings::save_settings,
+            take_opened_files,
+            open_file,
         ])
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window
+                    .app_handle()
+                    .state::<AppState>()
+                    .unregister(window.label());
+            }
+        })
         .setup(|app| {
             // 首次启动释放内嵌的 .md 文件关联图标
             #[cfg(windows)]
@@ -348,13 +417,77 @@ pub fn run() {
                 Ok(())
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            match event {
+                tauri::RunEvent::Opened { urls } => {
+                    let paths: Vec<String> = urls
+                        .iter()
+                        .filter_map(|url| url.to_file_path().ok())
+                        .filter(|path| path.to_str().is_some_and(is_markdown_arg))
+                        .map(|path| path.to_string_lossy().into_owned())
+                        .collect();
+                    if !paths.is_empty() {
+                        let frontend_ready = {
+                            let state = app.state::<OpenedFiles>();
+                            let mut opened = state.0.lock().unwrap();
+                            opened.pending.extend(paths);
+                            opened.frontend_ready
+                        };
+                        // 冷启动时只入队：在 applicationDidFinishLaunching 内直接向
+                        // 尚未加载的 WebView 广播会重入 AppKit。首窗会主动取走队列。
+                        if frontend_ready {
+                            if app.webview_windows().is_empty() {
+                                focus_or_create_empty(app);
+                            }
+                            let _ = app.emit("opened", ());
+                        }
+                    }
+                }
+                tauri::RunEvent::Reopen {
+                    has_visible_windows,
+                    ..
+                } => {
+                    if !has_visible_windows {
+                        focus_or_create_empty(app);
+                    }
+                }
+                _ => {}
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }
 
 #[cfg(all(test, desktop))]
 mod tests {
-    use super::is_markdown_arg;
+    use super::{is_markdown_arg, md_arg_from};
+
+    #[test]
+    fn markdown_argument_resolves_relative_to_launch_directory() {
+        let args = vec!["oblet".to_string(), "中文 目录/note.md".to_string()];
+        assert_eq!(
+            md_arg_from(&args, "/tmp/launch"),
+            Some("/tmp/launch/中文 目录/note.md".to_string())
+        );
+    }
+
+    #[test]
+    fn markdown_argument_ignores_non_markdown_values() {
+        let args = vec!["oblet".to_string(), "note.txt".to_string()];
+        assert_eq!(md_arg_from(&args, "/tmp/launch"), None);
+    }
+
+    #[test]
+    fn markdown_argument_accepts_case_insensitive_extension() {
+        let args = vec!["oblet".to_string(), "/tmp/NOTE.MD".to_string()];
+        assert_eq!(
+            md_arg_from(&args, "/tmp/launch"),
+            Some("/tmp/NOTE.MD".to_string())
+        );
+    }
 
     #[test]
     fn markdown_args_match_file_dialog_extensions() {

@@ -7,7 +7,12 @@ use crate::state::{canonical_key, fnv1a, AppState};
 use notify::{RecursiveMode, Watcher};
 use tauri::State;
 
-#[derive(Serialize)]
+#[cfg(target_os = "macos")]
+use window_vibrancy::{
+    apply_vibrancy, clear_vibrancy, NSVisualEffectMaterial, NSVisualEffectState,
+};
+
+#[derive(Debug, Serialize)]
 pub struct FilePayload {
     /// 文件内容（非 UTF-8 时为 lossy 转换结果）
     pub content: String,
@@ -18,6 +23,11 @@ pub struct FilePayload {
     /// 只读原因（展示给用户）
     pub readonly_reason: Option<String>,
 }
+
+#[cfg(windows)]
+const DEFAULT_NEWLINE: &str = "CRLF";
+#[cfg(not(windows))]
+const DEFAULT_NEWLINE: &str = "LF";
 
 /// 启动打点（性能专题 baseline）：exe 入口与首窗建成时刻（epoch ms）
 #[derive(Serialize)]
@@ -31,6 +41,25 @@ pub fn get_boot_marks() -> BootMarks {
     BootMarks {
         process_start: *crate::state::PROCESS_START_MS.get().unwrap_or(&0),
         first_window_built: *crate::state::FIRST_WINDOW_BUILT_MS.get().unwrap_or(&0),
+    }
+}
+
+/// 打开当前 WebView 的系统打印面板。
+///
+/// macOS 的 WKWebView 在页面脚本中调用 `window.print()` 可能静默无响应；wry 为
+/// macOS 提供了原生打印入口。其他桌面平台继续在 WebView 内执行原有调用。
+#[tauri::command]
+pub fn print_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        return window.print().map_err(|error| error.to_string());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        window
+            .eval("window.print()")
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -154,34 +183,47 @@ pub fn set_window_file(
 
 #[tauri::command]
 pub fn read_file(state: State<AppState>, path: String) -> Result<FilePayload, String> {
-    let bytes = fs::read(&path).map_err(|e| format!("读取文件失败: {e}"))?;
+    let (payload, bytes) = read_file_payload(Path::new(&path))?;
     state.note_hash(&path, fnv1a(&bytes));
+    Ok(payload)
+}
 
+fn read_file_payload(path: &Path) -> Result<(FilePayload, Vec<u8>), String> {
+    let bytes = fs::read(path).map_err(|e| format!("读取文件失败: {e}"))?;
+    let filesystem_readonly = fs::metadata(path)
+        .map(|metadata| metadata.permissions().readonly())
+        .unwrap_or(false);
+    let payload = decode_file_payload(&bytes, filesystem_readonly);
+    Ok((payload, bytes))
+}
+
+fn decode_file_payload(source: &[u8], filesystem_readonly: bool) -> FilePayload {
     // 剥离 UTF-8 BOM
-    let bytes = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        &bytes[3..]
+    let bytes = if source.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        &source[3..]
     } else {
-        &bytes[..]
+        source
     };
 
     // 换行符探测：以第一个出现的换行为准
     let newline = detect_newline(bytes);
 
     match String::from_utf8(bytes.to_vec()) {
-        Ok(content) => Ok(FilePayload {
+        Ok(content) => FilePayload {
             content,
             newline,
-            readonly: false,
-            readonly_reason: None,
-        }),
-        Err(_) => Ok(FilePayload {
+            readonly: filesystem_readonly,
+            readonly_reason: filesystem_readonly
+                .then(|| "该文件权限为只读，已只读打开".to_string()),
+        },
+        Err(_) => FilePayload {
             content: String::from_utf8_lossy(bytes).into_owned(),
             newline,
             readonly: true,
             readonly_reason: Some(
                 "该文件不是 UTF-8 编码（可能是 GBK），v1 暂不支持编辑，已只读打开".to_string(),
             ),
-        }),
+        },
     }
 }
 
@@ -194,15 +236,7 @@ fn detect_newline(bytes: &[u8]) -> String {
             return "LF".to_string();
         }
     }
-    // 无换行的新文件：Windows 惯例 CRLF，其余平台 LF
-    #[cfg(target_os = "windows")]
-    {
-        "CRLF".to_string()
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        "LF".to_string()
-    }
+    DEFAULT_NEWLINE.to_string()
 }
 
 /// 落盘前把内部 LF 还原为目标文件换行符；纯函数，便于单测。
@@ -215,6 +249,41 @@ fn apply_newline(content: &str, newline: &str) -> String {
     }
 }
 
+fn ensure_writable_source(path: &Path) -> Result<(), String> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let metadata = fs::metadata(path).map_err(|e| format!("读取文件属性失败: {e}"))?;
+    if metadata.permissions().readonly() {
+        return Err("文件权限为只读，未写入".to_string());
+    }
+    let bytes = fs::read(path).map_err(|e| format!("读取文件失败: {e}"))?;
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+    if std::str::from_utf8(bytes).is_err() {
+        return Err("文件不是 UTF-8 编码，未写入".to_string());
+    }
+    Ok(())
+}
+
+fn atomic_write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let dir = path.parent().ok_or("非法路径")?;
+    let tmp = dir.join(format!(
+        ".oblet-tmp-{}",
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("untitled")
+    ));
+    fs::write(&tmp, bytes).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("写入临时文件失败: {e}")
+    })?;
+    // 临时文件与目标文件同目录；rename 失败时保留原文件，不退化为直接覆盖。
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("落盘失败: {e}")
+    })
+}
+
 /// 原子写入：临时文件 + rename；换行符跟随原文件
 #[tauri::command]
 pub fn write_file(
@@ -224,19 +293,11 @@ pub fn write_file(
     newline: String,
 ) -> Result<(), String> {
     let p = Path::new(&path);
-    let dir = p.parent().ok_or("非法路径")?;
-    let tmp = dir.join(format!(
-        ".oblet-tmp-{}",
-        p.file_name().and_then(|n| n.to_str()).unwrap_or("untitled")
-    ));
+    ensure_writable_source(p)?;
 
     let output = apply_newline(&content, &newline);
 
-    fs::write(&tmp, output.as_bytes()).map_err(|e| format!("写入临时文件失败: {e}"))?;
-    fs::rename(&tmp, p).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("落盘失败: {e}")
-    })?;
+    atomic_write_file(p, output.as_bytes())?;
     // 记录落盘内容哈希：文件监听器据此过滤自身写入事件
     state.note_hash(&path, fnv1a(output.as_bytes()));
     Ok(())
@@ -295,11 +356,8 @@ pub fn watch_file(
     Ok(())
 }
 
-// 窗口材质效果（毛玻璃）：window-vibrancy 官方方案。
-// 窗口建为 transparent，效果开启时前端 CSS 让出背景（body.ob-vibrancy 透明链路）
-// dark 跟随当前主题（多主题一期）：Mica 官方双模，浅色主题传 false
-// Acrylic 已按十一轮终审删除（方案留档见打磨清单 4.1，浅色主题适配时或可参考复用）
-// 移动端无此概念：命令保留签名做 no-op，前端调用方无需平台分支
+// 窗口材质效果统一走一个命令：Windows=Mica，macOS=Vibrancy。
+// 失败时前端撤销透明 CSS，继续使用可编辑的普通实色窗口。
 #[tauri::command]
 pub fn set_window_effect(
     window: tauri::WebviewWindow,
@@ -308,34 +366,93 @@ pub fn set_window_effect(
 ) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        let res = match effect.as_deref() {
-            Some("mica") => window_vibrancy::apply_mica(&window, Some(dark.unwrap_or(true))),
+        let result = match effect.as_deref() {
+            Some("mica") | Some("vibrancy") => {
+                window_vibrancy::apply_mica(&window, Some(dark.unwrap_or(true)))
+            }
             _ => {
-                // 关：两种都清（mica 互不知晓 acrylic 是否应用过——旧版本可能残留；未应用时 clear 亦安全返回）
-                let a = window_vibrancy::clear_mica(&window);
-                let b = window_vibrancy::clear_acrylic(&window);
-                a.and(b)
+                let mica = window_vibrancy::clear_mica(&window);
+                let acrylic = window_vibrancy::clear_acrylic(&window);
+                mica.and(acrylic)
             }
         };
-        res.map_err(|e| e.to_string())
+        return result.map_err(|error| error.to_string());
     }
-    #[cfg(not(target_os = "windows"))]
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = dark;
+        let result = match effect.as_deref() {
+            Some("mica") | Some("vibrancy") => apply_vibrancy(
+                &window,
+                NSVisualEffectMaterial::HudWindow,
+                Some(NSVisualEffectState::Active),
+                None,
+            ),
+            _ => clear_vibrancy(&window).map(|_| ()),
+        };
+        return result.map_err(|error| error.to_string());
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = (window, effect, dark);
         Ok(())
     }
 }
 
+fn user_path(raw: &str) -> Result<PathBuf, String> {
+    let mut value = raw.trim();
+    while value.len() >= 2 {
+        let quoted = (value.starts_with('"') && value.ends_with('"'))
+            || (value.starts_with('\'') && value.ends_with('\''));
+        if !quoted {
+            break;
+        }
+        value = value[1..value.len() - 1].trim();
+    }
+    if value.is_empty() {
+        return Err("路径为空".to_string());
+    }
+    Ok(PathBuf::from(value))
+}
+
+/// 将 Markdown 图片源解析为本地绝对路径；路径拼接和规范化只在 Rust 完成。
+#[tauri::command]
+pub fn resolve_image_path(base_file: String, source: String) -> Result<String, String> {
+    if source.is_empty() {
+        return Err("图片路径为空".to_string());
+    }
+    let source_path = PathBuf::from(&source);
+    let joined = if source_path.is_absolute() {
+        source_path
+    } else {
+        Path::new(&base_file)
+            .parent()
+            .ok_or("无法定位 Markdown 文件目录")?
+            .join(source_path)
+    };
+    Ok(fs::canonicalize(&joined)
+        .unwrap_or(joined)
+        .to_string_lossy()
+        .into_owned())
+}
+
 // 保存至 Obsidian Vault（批次 7.1）：把当前 md 原文复制到用户配置的目标文件夹。
-// 路径规整在前端做（引号/正反斜杠/UNC 全容忍），这里只做安全校验 + 原子写入。
+// 路径解析与拼接只在 Rust 完成；前端把用户输入作为不透明字符串传入。
 // overwrite=false 且目标已存在时返回约定错误码，由前端弹确认后带 overwrite=true 重试。
 #[tauri::command]
 pub fn export_to_vault(
     target_dir: String,
-    file_name: String,
+    source_path: String,
     content: String,
     overwrite: bool,
 ) -> Result<String, String> {
+    let file_name = Path::new(&source_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("无法从源路径取得文件名")?
+        .to_string();
     // 防逃逸：file_name 必须是纯文件名（路径分隔符/盘符一律拒绝）
     if file_name.is_empty()
         || file_name.contains('/')
@@ -344,7 +461,7 @@ pub fn export_to_vault(
     {
         return Err("非法文件名".to_string());
     }
-    let dir = PathBuf::from(&target_dir);
+    let dir = user_path(&target_dir)?;
     if !dir.is_dir() {
         // 手输子目录是常态：不存在则尽力创建（原仅安卓，v0.8.0 桌面同步——
         // 桌面路径手输成本同样高，报错不如直接建好）
@@ -354,16 +471,7 @@ pub fn export_to_vault(
     if dest.exists() && !overwrite {
         return Err("EXISTS".to_string());
     }
-    // 原子写入（与 write_file 同款临时文件 + rename；rename 在 Windows 上覆盖已存在目标是合法的）
-    let tmp = dir.join(format!(".oblet-tmp-{file_name}"));
-    fs::write(&tmp, content.as_bytes()).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("写入临时文件失败: {e}")
-    })?;
-    fs::rename(&tmp, &dest).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("落盘失败: {e}")
-    })?;
+    atomic_write_file(&dest, content.as_bytes())?;
     Ok(dest.to_string_lossy().into_owned())
 }
 
@@ -379,7 +487,7 @@ pub fn create_note(dir: String, file_name: String, overwrite: bool) -> Result<St
     {
         return Err("非法文件名".to_string());
     }
-    let d = PathBuf::from(&dir);
+    let d = user_path(&dir)?;
     if !d.is_dir() {
         // 手输子目录是常态：不存在则尽力创建（原仅安卓，v0.8.0 桌面同步）
         fs::create_dir_all(&d).map_err(|e| format!("创建目录失败: {dir}: {e}"))?;
@@ -388,7 +496,7 @@ pub fn create_note(dir: String, file_name: String, overwrite: bool) -> Result<St
     if dest.exists() && !overwrite {
         return Err("EXISTS".to_string());
     }
-    fs::write(&dest, b"").map_err(|e| format!("创建文件失败: {e}"))?;
+    atomic_write_file(&dest, b"").map_err(|e| format!("创建文件失败: {e}"))?;
     Ok(dest.to_string_lossy().into_owned())
 }
 
@@ -516,17 +624,8 @@ pub fn open_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
-// 粘贴/拖入图片落盘（3.7 收口）：Crepe 默认 onUpload 是 blob: 内存 URL，
-// 保存进 md 重开即失效——复制到 md 同目录 assets/ 并返回相对引用（对齐 Obsidian 附件行为）
-#[tauri::command]
-pub fn save_image_asset(
-    state: State<AppState>,
-    window: tauri::Window,
-    name: String,
-    data: Vec<u8>,
-) -> Result<String, String> {
-    let path = state.path_for(window.label()).ok_or("窗口未登记文件")?;
-    let dir = Path::new(&path).parent().ok_or("非法路径")?.join("assets");
+fn write_image_asset(markdown_path: &Path, name: &str, data: &[u8]) -> Result<String, String> {
+    let dir = markdown_path.parent().ok_or("非法路径")?.join("assets");
     fs::create_dir_all(&dir).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
 
     // Windows 非法字符净化；空名回退 image.png
@@ -558,7 +657,7 @@ pub fn save_image_asset(
         file_name = format!("{stem}-{i}.{ext}");
         i += 1;
     }
-    fs::write(dir.join(&file_name), &data).map_err(|e| format!("写入图片失败: {e}"))?;
+    fs::write(dir.join(&file_name), data).map_err(|e| format!("写入图片失败: {e}"))?;
     Ok(format!("assets/{file_name}"))
 }
 
@@ -689,31 +788,262 @@ pub fn localize_image_assets(
     Ok(out)
 }
 
+// 粘贴图片落盘（3.7 收口）：Crepe 默认 onUpload 是 blob: 内存 URL，保存进 md
+// 重开即失效——复制到 md 同目录 assets/ 并返回相对引用（对齐 Obsidian 附件行为）。
+#[tauri::command]
+pub fn save_image_asset(
+    state: State<AppState>,
+    window: tauri::Window,
+    name: String,
+    data: Vec<u8>,
+) -> Result<String, String> {
+    let path = state.path_for(window.label()).ok_or("窗口未登记文件")?;
+    write_image_asset(Path::new(&path), &name, &data)
+}
+
+/// Tauri 的原生文件拖放处理器会消费 Finder 文件事件，WebView 收不到 HTML5 File。
+/// 因此原生图片拖入需要按路径读取，再复用同一 assets 落盘规则。
+#[tauri::command]
+pub fn import_image_asset(
+    state: State<AppState>,
+    window: tauri::Window,
+    source_path: String,
+) -> Result<String, String> {
+    let source = user_path(&source_path)?;
+    let extension = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !matches!(
+        extension.as_str(),
+        "avif" | "bmp" | "gif" | "ico" | "jpeg" | "jpg" | "png" | "svg" | "webp"
+    ) {
+        return Err("仅支持拖入常见图片文件".to_string());
+    }
+    let name = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("图片文件名不是有效 UTF-8")?;
+    let data = fs::read(&source).map_err(|e| format!("读取图片失败: {e}"))?;
+    let markdown = state.path_for(window.label()).ok_or("窗口未登记文件")?;
+    write_image_asset(Path::new(&markdown), name, &data)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{apply_newline, detect_newline};
+    use super::{
+        apply_newline, atomic_write_file, decode_file_payload, detect_newline,
+        ensure_writable_source, read_file_payload, resolve_image_path, user_path,
+        write_image_asset,
+    };
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
-    #[test]
-    fn detect_newline_uses_first_newline() {
-        assert_eq!(detect_newline(b"a\r\nb\nc"), "CRLF");
-        assert_eq!(detect_newline(b"a\nb\r\nc"), "LF");
+    fn test_dir(name: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("oblet-files-{name}-{}-{nonce}", std::process::id()))
     }
 
     #[test]
-    fn detect_newline_defaults_by_platform_for_single_line() {
-        let expected = if cfg!(target_os = "windows") {
-            "CRLF"
-        } else {
-            "LF"
-        };
-        assert_eq!(detect_newline(b"no newline"), expected);
+    fn detects_lf_and_crlf_without_rewriting_content() {
+        assert_eq!(detect_newline(b"one\ntwo\n"), "LF");
+        assert_eq!(detect_newline(b"one\r\ntwo\r\n"), "CRLF");
+        assert_eq!(detect_newline(b"one\r\ntwo\n"), "CRLF");
     }
 
     #[test]
-    fn apply_newline_normalizes_mixed_input_to_target() {
-        assert_eq!(apply_newline("a\nb\n", "CRLF"), "a\r\nb\r\n");
-        assert_eq!(apply_newline("a\r\nb\r\n", "CRLF"), "a\r\nb\r\n");
+    fn empty_files_use_the_platform_default() {
+        #[cfg(windows)]
+        assert_eq!(detect_newline(b""), "CRLF");
+        #[cfg(not(windows))]
+        assert_eq!(detect_newline(b""), "LF");
+    }
+
+    #[test]
+    fn newline_encoding_preserves_requested_style() {
+        assert_eq!(apply_newline("a\r\nb\n", "CRLF"), "a\r\nb\r\n");
         assert_eq!(apply_newline("a\r\nb\n", "LF"), "a\nb\n");
-        assert_eq!(apply_newline("a\nb", "LF"), "a\nb");
+    }
+
+    #[test]
+    fn opening_crlf_file_does_not_change_bytes_or_mtime() {
+        let root = test_dir("open-only");
+        let path = root.join("Frontmatter CRLF.md");
+        let original = b"---\r\ntitle: test\r\n---\r\nbody\r\n";
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, original).unwrap();
+        let modified_before = fs::metadata(&path).unwrap().modified().unwrap();
+
+        let (payload, source) = read_file_payload(&path).unwrap();
+
+        assert_eq!(payload.newline, "CRLF");
+        assert_eq!(payload.content.as_bytes(), original);
+        assert_eq!(source, original);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert_eq!(
+            fs::metadata(&path).unwrap().modified().unwrap(),
+            modified_before
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reads_lf_utf8_from_chinese_path_with_spaces() {
+        let root = test_dir("unicode");
+        let dir = root.join("中文 目录");
+        let path = dir.join("笔记 文件.md");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, "标题\n正文\n").unwrap();
+
+        let (payload, _) = read_file_payload(&path).unwrap();
+
+        assert_eq!(payload.content, "标题\n正文\n");
+        assert_eq!(payload.newline, "LF");
+        assert!(!payload.readonly);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn filesystem_readonly_file_is_reported_and_rejected_for_writes() {
+        let root = test_dir("readonly");
+        let path = root.join("readonly.md");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, "unchanged\n").unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+
+        let (payload, _) = read_file_payload(&path).unwrap();
+
+        assert!(payload.readonly);
+        assert!(payload.readonly_reason.unwrap().contains("权限"));
+        assert!(ensure_writable_source(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"unchanged\n");
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(false);
+        fs::set_permissions(&path, permissions).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn non_utf8_file_is_readonly_and_cannot_be_overwritten() {
+        let root = test_dir("non-utf8");
+        let path = root.join("legacy.md");
+        let original = [0x66, 0x6f, 0x80, b'\n'];
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, original).unwrap();
+
+        let payload = decode_file_payload(&original, false);
+
+        assert!(payload.readonly);
+        assert!(payload.readonly_reason.unwrap().contains("UTF-8"));
+        assert!(ensure_writable_source(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), original);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn atomic_save_writes_encoded_bytes_in_same_directory() {
+        let root = test_dir("atomic");
+        let path = root.join("note.md");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, "old\r\n").unwrap();
+        let output = apply_newline("new\nline\n", "CRLF");
+
+        atomic_write_file(&path, output.as_bytes()).unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), b"new\r\nline\r\n");
+        assert!(!root.join(".oblet-tmp-note.md").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn edited_crlf_frontmatter_round_trip_keeps_fences_and_line_endings() {
+        let root = test_dir("frontmatter-round-trip");
+        let path = root.join("属性 CRLF.md");
+        let original = b"---\r\ntitle: old\r\ntags: [oblet, macos]\r\n---\r\n\r\n# Heading\r\n";
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&path, original).unwrap();
+
+        let (payload, _) = read_file_payload(&path).unwrap();
+        assert_eq!(payload.newline, "CRLF");
+
+        let edited = "---\ntitle: new\ntags: [oblet, macos]\n---\n\n# Heading\n\n> [!note] kept\n";
+        let output = apply_newline(edited, &payload.newline);
+        atomic_write_file(&path, output.as_bytes()).unwrap();
+        let saved = fs::read(&path).unwrap();
+
+        assert_eq!(
+            saved,
+            b"---\r\ntitle: new\r\ntags: [oblet, macos]\r\n---\r\n\r\n# Heading\r\n\r\n> [!note] kept\r\n"
+        );
+        assert_eq!(
+            saved.windows(2).filter(|pair| *pair == b"\r\n").count(),
+            edited.bytes().filter(|byte| *byte == b'\n').count()
+        );
+        assert!(!saved
+            .iter()
+            .enumerate()
+            .any(|(index, byte)| *byte == b'\n' && (index == 0 || saved[index - 1] != b'\r')));
+        assert!(!root.join(".oblet-tmp-属性 CRLF.md").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn user_paths_strip_only_input_quotes_without_rewriting_separators() {
+        assert_eq!(
+            user_path("  \"/Users/测试/我的 笔记\"  ").unwrap(),
+            PathBuf::from("/Users/测试/我的 笔记")
+        );
+        assert_eq!(
+            user_path(r"C:\Notes/mixed").unwrap(),
+            PathBuf::from(r"C:\Notes/mixed")
+        );
+        assert!(user_path(" '' ").is_err());
+    }
+
+    #[test]
+    fn image_paths_are_joined_and_canonicalized_by_rust() {
+        let root = test_dir("image-path");
+        let notes = root.join("中文 笔记");
+        let assets = root.join("素材");
+        let markdown = notes.join("note.md");
+        let image = assets.join("图 片.png");
+        fs::create_dir_all(&notes).unwrap();
+        fs::create_dir_all(&assets).unwrap();
+        fs::write(&markdown, "note").unwrap();
+        fs::write(&image, b"png").unwrap();
+
+        assert_eq!(
+            resolve_image_path(
+                markdown.to_string_lossy().into_owned(),
+                "../素材/图 片.png".to_string()
+            )
+            .unwrap(),
+            fs::canonicalize(&image).unwrap().to_string_lossy()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn imported_images_use_relative_assets_paths_and_avoid_name_collisions() {
+        let root = test_dir("image-import");
+        let markdown = root.join("中文 笔记.md");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&markdown, "note").unwrap();
+
+        let first = write_image_asset(&markdown, "图:片.png", b"first").unwrap();
+        let second = write_image_asset(&markdown, "图:片.png", b"second").unwrap();
+
+        assert_eq!(first, "assets/图_片.png");
+        assert_eq!(second, "assets/图_片-1.png");
+        assert_eq!(fs::read(root.join(&first)).unwrap(), b"first");
+        assert_eq!(fs::read(root.join(&second)).unwrap(), b"second");
+        fs::remove_dir_all(root).unwrap();
     }
 }

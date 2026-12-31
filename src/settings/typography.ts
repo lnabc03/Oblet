@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { setKeymapOverrides } from "../commands";
 import { IS_MOBILE } from "../platform";
+import { platform } from "../platform";
 import {
   swapThemeClasses,
   type ResolvedTheme,
@@ -30,7 +31,7 @@ export interface EditorSettings {
   code_block_wrap?: boolean | null;
   /** 起始页署名显示（null/true = 显示） */
   show_author?: boolean | null;
-  /** 窗口材质效果：⚠️ 2026-09 暂停使用（上游 #183 在 25H2 失效），字段保留待复活，前端不应用 */
+  /** 窗口材质效果：null/"none" = 关；macOS=vibrancy，Windows 字段保留 */
   window_effect?: string | null;
   /** 键位覆盖（4.4）：命令 id → 组合串；null = 全部默认 */
   keymap?: Record<string, string> | null;
@@ -87,9 +88,9 @@ export function currentEditorSettings(): EditorSettings {
 /** 排版硬默认（用户未覆盖时生效，替代原"跟随主题"的透传策略）。
  * 移动端用系统通用族（Android 无华文中宋等桌面字体，generic 族落到 Roboto/Noto CJK 兜底链） */
 const TYPO_DEFAULTS = {
-  text_font: IS_MOBILE ? "sans-serif" : "华文中宋, Noto Serif CJK SC, serif",
-  mono_font: IS_MOBILE ? "monospace" : "JetBrainsMonoNL NF, monospace",
-  interface_font: IS_MOBILE ? "sans-serif" : "华文中宋, Noto Serif CJK SC, serif",
+  text_font: platform.isMacOS ? '"霞鹜臻楷 GB", "LXGW WenKai GB", "Kaiti SC", "KaiTi", serif' : IS_MOBILE ? "sans-serif" : "华文中宋, Noto Serif CJK SC, serif",
+  mono_font: platform.isMacOS ? '"JetBrainsMonoNL NF", "JetBrains Mono", ui-monospace, monospace' : IS_MOBILE ? "monospace" : "JetBrainsMonoNL NF, monospace",
+  interface_font: platform.isMacOS ? '"华文中宋", "STZhongsong", "Songti SC", "STSong", serif' : IS_MOBILE ? "sans-serif" : "华文中宋, Noto Serif CJK SC, serif",
   base_font_size: 17,
 };
 
@@ -117,11 +118,7 @@ export function applyTheme(
 /** 应用排版覆盖：body + #app 双内联（用户 > 硬默认 > 主题兜底），对齐 Ob 语义 */
 export function applyTypography(e: EditorSettings) {
   current = e;
-  // 主题应用（Mica 已暂时下架——上游 window-vibrancy#183 在 Win11 24H2/25H2 失效，
-  // 待上游修复后复活：此处需恢复 ob-vibrancy 类切换 + set_window_effect 带 dark 参数）
-  applyTheme(e.theme_mode, e.theme_id);
-  // 防御：旧会话若残留 vibrancy 类，摘掉
-  document.body.classList.remove("ob-vibrancy");
+  const resolvedTheme = applyTheme(e.theme_mode, e.theme_id);
   const targets = [document.body, document.getElementById("app")].filter(
     (t): t is HTMLElement => t !== null
   );
@@ -155,6 +152,18 @@ export function applyTypography(e: EditorSettings) {
   // 图表引擎类仅作变更信号：mermaid.ts 的 body observer 据此触发已有预览换引擎重渲染；
   // Pele 配色本身全部走 CSS 变量，普通深浅/主题切换无需重渲染。
   document.body.classList.toggle("ob-diagram-pele", e.diagram_engine === "pele");
+  // macOS 继续使用 Vibrancy；Windows 保留旧设置但暂不应用（上游 Mica 兼容问题）。
+  const effect = platform.isMacOS
+    ? platform.effectiveWindowEffect(e.window_effect)
+    : null;
+  document.body.classList.toggle("ob-vibrancy", effect !== null);
+  void invoke("set_window_effect", {
+    effect,
+    dark: resolvedTheme === "dark",
+  }).catch(() => {
+    // 系统材质启用失败时恢复实色背景，避免透明窗口失控；编辑功能不受影响。
+    document.body.classList.remove("ob-vibrancy");
+  });
 }
 
 /** 保存排版设置并广播到所有窗口 */

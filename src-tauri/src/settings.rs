@@ -1,9 +1,9 @@
-// 设置持久化：Windows/macOS = exe 同级 data/；Linux = XDG 配置目录；移动端 = app 私有数据目录
+// 设置持久化：Windows = exe 同级 data/；macOS = Application Support；Linux = XDG 配置目录；移动端 = app 私有数据目录
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 use tauri::AppHandle;
-#[cfg(any(mobile, target_os = "linux"))]
+#[cfg(not(target_os = "windows"))]
 use tauri::Manager;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -78,8 +78,8 @@ pub struct Settings {
     pub editor: EditorSetting,
 }
 
-// Windows/macOS：exe 同级 data/（绿色版核心设计）
-#[cfg(all(desktop, not(target_os = "linux")))]
+// Windows：exe 同级 data/（绿色版核心设计）
+#[cfg(target_os = "windows")]
 fn data_dir(_app: &AppHandle) -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     Ok(exe.parent().ok_or("无法定位 exe 目录")?.join("data"))
@@ -95,6 +95,15 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
 #[cfg(mobile)]
 fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+// 保留 macOS v0.6.0 的设置位置，升级应用包时继续读取已有偏好。
+#[cfg(target_os = "macos")]
+fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|dir| dir.join("data"))
+        .map_err(|e| e.to_string())
 }
 
 fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {

@@ -1,4 +1,4 @@
-// 检索浮条（Ctrl+F）：装饰器高亮命中，文档完全不动（保真原则的检索侧体现）
+// 检索浮条（平台默认快捷键）：装饰器高亮命中，文档完全不动（保真原则的检索侧体现）
 // - 命中扫描与高亮都是只读装饰；跳转用选区事务 + scrollIntoView 居中
 // - 替换功能待检索稳定后再加（打磨清单 3.3 分期）
 import { $prose } from "@milkdown/utils";
@@ -8,6 +8,7 @@ import { Decoration, DecorationSet } from "@milkdown/prose/view";
 import type { EditorView } from "@milkdown/prose/view";
 import type { Node as PMNode } from "@milkdown/prose/model";
 import { registerCommand } from "../commands";
+import { platform } from "../platform";
 
 interface Match {
   from: number;
@@ -140,7 +141,7 @@ export const searchPlugin = $prose(() => {
       },
       handleKeyDown(v, event) {
         const s = searchKey.getState(v.state)!;
-        // Ctrl+F 不在此处拦截：浮条聚焦时 PM 收不到事件，会漏出 webview 默认检索。
+        // 搜索快捷键不在此处拦截：浮条聚焦时 PM 收不到事件，会漏出 webview 默认检索。
         // 统一在 plugin view 的 window 捕获监听器里处理
         if (event.key === "Escape" && s.open) {
           dispatchMeta({ type: "close" });
@@ -253,13 +254,13 @@ export const searchPlugin = $prose(() => {
         }
       });
 
-      // Ctrl+F（4.4 起经命令注册表统一派发，键位可在设置中覆盖）：
+      // 搜索快捷键（4.4 起经命令注册表统一派发，键位可在设置中覆盖）：
       // 全局捕获已在 commands.ts 派发器内，此处只注册行为；
       // 已打开则聚焦回输入框（编辑器惯例）
       registerCommand({
         id: "search",
         title: "检索 / 替换",
-        defaultCombo: "Ctrl+F",
+        defaultCombo: platform.shortcutFor("search"),
         run: () => {
           const s = searchKey.getState(v.state)!;
           if (s.open) {

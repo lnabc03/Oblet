@@ -1,0 +1,16 @@
+/* Bundled OFL fonts are private WebView resources; they are never installed system-wide. */
+@font-face {
+  font-family: "霞鹜臻楷 GB";
+  src: url("/fonts/LXGWZhenKaiGB-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrainsMonoNL NF";
+  src: url("/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}

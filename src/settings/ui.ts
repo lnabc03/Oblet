@@ -17,6 +17,8 @@ import {
 } from "../commands";
 import { IS_MOBILE, IS_WINDOWS } from "../platform";
 import { notify } from "../notify";
+import { platform } from "../platform";
+import { createExclusiveKeydownCapture } from "./keymap-capture";
 
 /** 置顶按钮 SVG 大头针路径（纯色，跟随 currentColor，与 ⚙ 同款设计语言） */
 const PIN_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="3.5" r="2.2"/><line x1="8" y1="5.5" x2="8" y2="14.5"/></svg>`;
@@ -28,12 +30,13 @@ export async function initSettingsUI(container: HTMLElement) {
     const pinBtn = document.createElement("button");
     pinBtn.className = "pin-btn";
     pinBtn.innerHTML = PIN_SVG;
-    pinBtn.title = "窗口置顶 (Alt+P)";
+    const pinCombo = platform.shortcutFor("toggle-pin");
+    pinBtn.title = "窗口置顶 (" + pinCombo + ")";
     let pinned = false;
     const togglePin = async () => {
       pinned = !pinned;
       pinBtn.classList.toggle("pinned", pinned);
-      pinBtn.title = pinned ? "取消置顶 (Alt+P)" : "窗口置顶 (Alt+P)";
+      pinBtn.title = pinned ? `取消置顶 (${pinCombo})` : `窗口置顶 (${pinCombo})`;
       await getCurrentWindow().setAlwaysOnTop(pinned);
     };
     pinBtn.addEventListener("click", togglePin);
@@ -43,7 +46,7 @@ export async function initSettingsUI(container: HTMLElement) {
     registerCommand({
       id: "toggle-pin",
       title: "窗口置顶",
-      defaultCombo: "Alt+P",
+      defaultCombo: pinCombo,
       run: togglePin,
     });
   }
@@ -66,7 +69,8 @@ export async function initSettingsUI(container: HTMLElement) {
   const btn = document.createElement("button");
   btn.className = "settings-btn";
   btn.textContent = "⚙";
-  btn.title = "设置 (Ctrl+/)";
+  const settingsCombo = platform.shortcutFor("settings");
+  btn.title = "设置 (" + settingsCombo + ")";
   document.body.appendChild(btn);
 
   // 浮层
@@ -147,6 +151,10 @@ export async function initSettingsUI(container: HTMLElement) {
           <input type="checkbox" data-check="allow_multi_window">
           <span>多窗口编辑</span>
         </label>
+        ${platform.isMacOS ? `<label class="check-row">
+          <input type="checkbox" id="window-effect-toggle">
+          <span>${platform.windowEffectLabel}</span>
+        </label>` : ""}
         <label class="check-row">
           <input type="checkbox" data-check="transition_animation">
           <span>过渡动画</span>
@@ -178,8 +186,17 @@ export async function initSettingsUI(container: HTMLElement) {
       ?.remove();
   }
 
-  const toggle = (show: boolean) =>
+  // 同一时刻只允许一个快捷键按钮捕获按键。双击会依次触发两次 click 再触发
+  // dblclick；若不主动清掉前两次 click 注册的监听器，恢复默认后的下一次按键
+  // 会被旧监听器误写成新快捷键。
+  const keymapCapture = createExclusiveKeydownCapture(
+    window,
+    setKeymapCaptureActive
+  );
+  const toggle = (show: boolean) => {
+    if (!show) keymapCapture.stop();
     overlay.classList.toggle("hidden", !show);
+  };
 
   btn.addEventListener("click", () => {
     toggle(overlay.classList.contains("hidden"));
@@ -191,12 +208,11 @@ export async function initSettingsUI(container: HTMLElement) {
   overlay.addEventListener("click", (e) => {
     if (e.target === overlay) toggle(false);
   });
-  // Ctrl+/（4.4 起经命令注册表统一派发，键位可在设置中覆盖）
-  // 默认从 Ctrl+, 改为 Ctrl+/：部分输入法/键盘布局下 Comma 键码不可靠（用户批示）
+  // 平台默认设置快捷键（经命令注册表统一派发，键位可在设置中覆盖）
   registerCommand({
     id: "settings",
     title: "设置",
-    defaultCombo: "Ctrl+/",
+    defaultCombo: settingsCombo,
     run: () => {
       toggle(overlay.classList.contains("hidden"));
       if (!overlay.classList.contains("hidden")) void renderPanel();
@@ -221,6 +237,7 @@ export async function initSettingsUI(container: HTMLElement) {
   function renderKeymapList() {
     const host = overlay.querySelector(".keymap-list");
     if (!host) return;
+    keymapCapture.stop();
     host.innerHTML = "";
     // 快捷键列表顺序：设置 → 窗口置顶 → 其余按注册序
     const order = ["settings", "toggle-pin"];
@@ -242,31 +259,31 @@ export async function initSettingsUI(container: HTMLElement) {
       btn.textContent = effectiveCombo(cmd);
       btn.addEventListener("click", () => {
         // 捕获模式：派发器静默（否则按 Ctrl+S 改键会先触发保存）
-        setKeymapCaptureActive(true);
-        btn.classList.add("capturing");
-        btn.textContent = "按下新组合…";
         const onKey = (e: KeyboardEvent) => {
           e.preventDefault();
           e.stopPropagation();
-          window.removeEventListener("keydown", onKey, true);
-          setKeymapCaptureActive(false);
-          btn.classList.remove("capturing");
           if (e.key === "Escape") {
-            btn.textContent = effectiveCombo(cmd); // 取消
+            keymapCapture.stop();
             return;
           }
           const combo = comboOf(e);
           if (!combo) {
             // 纯修饰键：继续等下一键
             btn.textContent = "按下新组合…";
-            window.addEventListener("keydown", onKey, true);
             return;
           }
+          keymapCapture.stop();
           void setKeybinding(cmd.id, combo).then(renderKeymapList);
         };
-        window.addEventListener("keydown", onKey, true);
+        keymapCapture.start(onKey, () => {
+          btn.classList.remove("capturing");
+          btn.textContent = effectiveCombo(cmd);
+        });
+        btn.classList.add("capturing");
+        btn.textContent = "按下新组合…";
       });
       btn.addEventListener("dblclick", () => {
+        keymapCapture.stop();
         void setKeybinding(cmd.id, null).then(renderKeymapList);
       });
       row.appendChild(label);
@@ -306,6 +323,15 @@ export async function initSettingsUI(container: HTMLElement) {
     // 图表引擎：null/未知值 = 稳定 Mermaid；仅显式 pele 进入实验路径
     overlay.querySelector<HTMLSelectElement>("#diagram-engine-select")!.value =
       ed.diagram_engine === "pele" ? "pele" : "mermaid";
+    // macOS 窗口材质开关：兼容旧版 mica 设置值。
+    const effectToggle = overlay.querySelector<HTMLInputElement>(
+      "#window-effect-toggle"
+    );
+    if (effectToggle) {
+      effectToggle.checked =
+        platform.effectiveWindowEffect(ed.window_effect as string | null) ===
+        platform.windowEffectKey;
+    }
     renderKeymapList();
   }
 
@@ -352,6 +378,16 @@ export async function initSettingsUI(container: HTMLElement) {
       if (v === "pele") {
         notify("Pele 实验引擎已启用；带自定义 Mermaid init/config 的图仍由 Mermaid 渲染", "info");
       }
+    });
+
+  // macOS 原生 Vibrancy；Windows 因系统兼容问题暂不展示材质开关。
+  overlay
+    .querySelector<HTMLInputElement>("#window-effect-toggle")
+    ?.addEventListener("change", async (e) => {
+      const on = (e.target as HTMLInputElement).checked;
+      await switchTypography({
+        window_effect: on ? platform.windowEffectKey : null,
+      });
     });
 
   // 复选框：change 即保存应用；取值为默认值时写回 null（跟随默认，文件自说明）
