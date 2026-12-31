@@ -2,6 +2,26 @@
 
 本文件记录 Oblet 各版本变更，遵循[语义化版本](https://semver.org/lang/zh-CN/)。自 v0.4.2 起正式维护。
 
+## [Unreleased]
+
+### 新增
+- **Apple Silicon macOS 测试构建**：Finder 打开文件、单实例多标签、原生快捷键与打印、Vibrancy、离线字体，以及 APP、DMG、ZIP 和 SHA-256 发布流程。
+- **日常跨平台 CI**：PR 和 main push 运行前端、Rust、Windows、macOS、Android 检查与依赖审计，Actions 固定到提交 SHA，Dependabot 每周检查更新。
+
+### 变更
+- Release 改为预检、并行构建工件、全部成功后统一发布；tag、版本和 CHANGELOG 必须一致，Windows 与 Android 也补齐 SHA-256。
+- 生产构建统一生成并携带 npm、Cargo、主题和字体许可，Android 支持使用 secrets 中的持久化签名密钥。
+- WebView 启用受限 CSP，阻断插件、frame 和表单提交，同时保留编辑器、本地图片与 Tauri IPC。
+- Node 24、Rust 1.101.0 和 Android NDK 27.2.12479018 纳入明确工具链约束。
+
+### 修复
+- 恢复 Android 文件管理器伪路径、`sdcard/` 和相对目标目录的兼容处理，同时保留桌面 POSIX 路径中的合法反斜杠。
+- 保存使用唯一排他临时文件并同步落盘，设置写入串行化；目录监听失败可重试并向用户提示降级。
+- 将打印流程与 Rust 图片命令拆分为独立模块，保持现有 IPC 接口不变。
+
+### 测试
+- 恢复序列化、HTML 和路径历史回归测试，新增 Release 资产、Android 路径及并发原子保存测试。
+
 ## [0.10.0] - 2026-12-19
 
 ### 新增
