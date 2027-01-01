@@ -26,7 +26,7 @@ test("release workflow preserves Windows assets and adds macOS arm64 assets", ()
   const workflow = text(".github/workflows/release.yml");
   assert.match(workflow, /runs-on: windows-latest/);
   assert.match(workflow, /release\/Oblet-\*-win-x64\*/);
-  assert.match(workflow, /Oblet-\$\{VER\}-win-x64\.zip/);
+  assert.ok(text(".github/pack-zip.mjs").includes("Oblet-${version}-win-x64.zip"));
   assert.match(workflow, /Oblet-\$\{VER\}-win-x64\.exe/);
   assert.match(workflow, /runs-on: macos-15/);
   assert.match(workflow, /--target aarch64-apple-darwin --bundles app/);
@@ -35,7 +35,6 @@ test("release workflow preserves Windows assets and adds macOS arm64 assets", ()
   assert.match(workflow, /target\/aarch64-apple-darwin\/release\/bundle\/macos\/Oblet\.app/);
   assert.match(workflow, /Oblet-\$\{VER\}-macOS-arm64/);
   assert.match(workflow, /release\/Oblet-\*-macOS-arm64\*/);
-  assert.match(workflow, /shasum -a 256 "\$\{PREFIX\}\.zip" "\$\{PREFIX\}\.dmg"/);
 });
 
 test("release notes and platform artifacts converge in one guarded publish job", () => {
@@ -54,6 +53,17 @@ test("all GitHub Actions are pinned to immutable commit SHAs", () => {
     const refs = [...text(file).matchAll(/uses:\s*([^\s#]+)/g)].map((match) => match[1]);
     assert.ok(refs.length > 0);
     for (const ref of refs) assert.match(ref, /@[a-f0-9]{40}$/, `${file}: ${ref}`);
+  }
+});
+
+test("release automation never creates or publishes SHA sidecar files", () => {
+  for (const file of [
+    ".github/workflows/release.yml",
+    ".github/verify-release-assets.mjs",
+    ".github/stage-latest.mjs",
+    "packaging/linux/pack-native.sh",
+  ]) {
+    assert.doesNotMatch(text(file), /sha256|shasum/i, file);
   }
 });
 
@@ -77,7 +87,5 @@ test("release preflight and asset verification cover every published platform", 
   assert.match(workflow, /preflight-release\.mjs "\$GITHUB_REF_NAME"/);
   assert.match(workflow, /git cat-file -t/);
   assert.match(workflow, /verify-release-assets\.mjs/);
-  assert.match(workflow, /win-x64\.sha256/);
-  assert.match(workflow, /sha256sum "\$\(basename "\$OUT"\)" > "\$\(basename "\$OUT"\)\.sha256"/);
   assert.match(workflow, /licenses\/MANIFEST\.txt/);
 });

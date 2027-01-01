@@ -58,16 +58,16 @@
 
 最新安装包见 [Releases](https://github.com/lnabc03/Oblet/releases)，历史变更见 [CHANGELOG](CHANGELOG.md)。日常 CI 只执行测试和编译；推送符合版本要求的 annotated tag 后，Release 工作流会在四个平台全部构建成功、资产校验通过并经 `release` environment 审批后统一发布，不产生缺少单个平台的残缺 Release。
 
-当前工作流每次发布以下 12 个文件，`x.y.z` 代表版本号：
+当前工作流每次发布以下 7 个安装包，`x.y.z` 代表版本号：
 
 | 平台 | Release 文件 | 数量 |
 | --- | --- | ---: |
-| Windows 10 / 11 x64 | `Oblet-x.y.z-win-x64.zip`、`Oblet-x.y.z-win-x64.exe`、`Oblet-x.y.z-win-x64.sha256` | 3 |
-| Linux x86_64 | `Oblet-x.y.z-linux-x86_64.AppImage`、`Oblet-x.y.z-linux-x86_64.AppImage.sha256`、`Oblet-x.y.z-linux-x86_64.tar.gz`、`Oblet-x.y.z-linux-x86_64.tar.gz.sha256` | 4 |
-| macOS 11+ Apple Silicon | `Oblet-x.y.z-macOS-arm64.dmg`、`Oblet-x.y.z-macOS-arm64.zip`、`Oblet-x.y.z-macOS-arm64.sha256` | 3 |
-| Android 11+ arm64 | `Oblet-x.y.z-android-arm64.apk`、`Oblet-x.y.z-android-arm64.apk.sha256` | 2 |
+| Windows 10 / 11 x64 | `Oblet-x.y.z-win-x64.zip`、`Oblet-x.y.z-win-x64.exe` | 2 |
+| Linux x86_64 | `Oblet-x.y.z-linux-x86_64.AppImage`、`Oblet-x.y.z-linux-x86_64.tar.gz` | 2 |
+| macOS 11+ Apple Silicon | `Oblet-x.y.z-macOS-arm64.dmg`、`Oblet-x.y.z-macOS-arm64.zip` | 2 |
+| Android 11+ arm64 | `Oblet-x.y.z-android-arm64.apk` | 1 |
 
-Windows 和 macOS 的 `.sha256` 各包含同平台两个二进制文件的校验值，Linux 和 Android 的校验文件分别对应单个包。历史 Release 可能不包含后续新增的平台资产。
+历史 Release 可能包含后续版本不再提供的校验文件，或缺少后续新增的平台资产。
 
 ### Windows
 
@@ -81,7 +81,7 @@ Windows 和 macOS 的 `.sha256` 各包含同平台两个二进制文件的校验
 
 ### Linux（x86_64）
 
-自 0.10.0 起提供 Linux x86_64 发行包，已在 Arch Linux rolling + niri/Wayland 完成本机验收，其他发行版和架构暂不承诺兼容。版本标签触发 CI 时，完整 AppImage、Arch 原生 tar.gz 及各自 SHA-256 会和 Windows、macOS、Android 资产一起上传到同一 Release。
+自 0.10.0 起提供 Linux x86_64 发行包，已在 Arch Linux rolling + niri/Wayland 完成本机验收，其他发行版和架构暂不承诺兼容。当前 Release 工作流会把完整 AppImage、Arch 原生 tar.gz 与 Windows、macOS、Android 资产一起上传到同一 Release。
 
 1. **完整 AppImage（任意 x86_64 发行版）**：下载 `Oblet-x.y.z-linux-x86_64.AppImage`，执行 `chmod +x Oblet-x.y.z-linux-x86_64.AppImage` 后即可直接运行；无 FUSE 环境可追加 `--appimage-extract-and-run`
 2. **Arch 原生 tar.gz（体积约 8MB）**：在 Arch 上安装官方源依赖 `sudo pacman -S webkit2gtk-4.1 gtk3 librsvg`，下载 `Oblet-x.y.z-linux-x86_64.tar.gz` 并解压。可直接运行 `./usr/bin/oblet`，或在解压目录执行 `./install-desktop.sh .` 安装到用户目录；复用系统 WebKitGTK 可避免 AppImage 自带的约 100MB 运行时
@@ -102,7 +102,7 @@ Release 工作流优先使用仓库 secrets 中的持久化 keystore。未配置
 
 ### macOS（Apple Silicon 测试构建）
 
-系统要求：macOS 11+（Apple Silicon）。当前 Release 工作流会与其他平台一同生成 `Oblet-x.y.z-macOS-arm64.dmg`、ZIP 和 SHA-256；缺少任一预期资产或校验失败都会阻止发布。当前使用 ad-hoc 签名，未做 Developer ID 签名和 Apple 公证，仅用于开发测试。
+系统要求：macOS 11+（Apple Silicon）。当前 Release 工作流会与其他平台一同生成 `Oblet-x.y.z-macOS-arm64.dmg` 和 ZIP；缺少任一预期资产或资产验证失败都会阻止发布。当前使用 ad-hoc 签名，未做 Developer ID 签名和 Apple 公证，仅用于开发测试。
 
 在 Apple Silicon Mac 上运行 `npm ci`，再运行
 `npm run tauri build -- --target aarch64-apple-darwin --bundles app`。

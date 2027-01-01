@@ -10,7 +10,7 @@ fail() {
   exit 1
 }
 
-for cmd in file gzip install ldd mktemp node realpath sha256sum tar; do
+for cmd in file gzip install ldd mktemp node realpath tar; do
   command -v "$cmd" >/dev/null 2>&1 || fail "Required command is missing: $cmd"
 done
 
@@ -56,11 +56,6 @@ OUT="$ROOT_DIR/release/$NAME.tar.gz"
 tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-0}" \
   --owner=0 --group=0 --numeric-owner \
   -C "$WORK" -cf - "$NAME" | gzip -n >"$OUT"
-(
-  cd "$ROOT_DIR/release"
-  sha256sum "$NAME.tar.gz" >"$NAME.tar.gz.sha256"
-  sha256sum -c "$NAME.tar.gz.sha256"
-)
 tar -tzf "$OUT" >/dev/null
 file "$OUT"
 ls -lh "$OUT"
