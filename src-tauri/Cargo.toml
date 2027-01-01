@@ -26,4 +26,4 @@ tauri-plugin-single-instance = "2"
 
 # Windows Mica / macOS Vibrancy
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
-window-vibrancy = "0.8"
+window-vibrancy = "0.9"
