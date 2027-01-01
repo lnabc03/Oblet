@@ -4,11 +4,14 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2027-01-02
+
 ### 新增
 - **Apple Silicon macOS 测试构建**：Finder 打开文件、单实例多标签、原生快捷键与打印、Vibrancy、离线字体，以及 APP、DMG 和 ZIP 发布流程。
 - **日常跨平台 CI**：PR 和 main push 运行前端、Rust、Windows、macOS、Android 检查与依赖审计，Actions 固定到提交 SHA，Dependabot 每周检查更新。
 
 ### 变更
+- 项目进入正式版开发阶段，后续继续遵循语义化版本、跨平台 CI 和人工验收发布流程。
 - Release 改为预检、并行构建工件、全部成功后统一发布；tag、版本和 CHANGELOG 必须一致，仅上传 7 个实际安装包，不生成额外校验文件。
 - 生产构建统一生成并携带 npm、Cargo、主题和字体许可，Android 支持使用 secrets 中的持久化签名密钥。
 - 精简 README 的平台、下载和构建说明，统一 Android NDK、字体平台覆盖及历史调研文档口径。
