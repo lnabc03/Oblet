@@ -31,7 +31,7 @@ Oblet 安卓版 = **Rust 交叉编译成 `.so` 原生库** + **前端 dist** + *
      - Android SDK Platform-Tools（含 adb）
 
 > 装完后 NDK 落在 `Sdk\ndk\<版本号>\` 目录下，后面配环境变量要用到这个版本号目录名。
-> **NDK 不锁版本**，SDK Manager 里装最新的稳定版即可（CI 直接用 `ubuntu-latest` 预装的最新 NDK，不额外下载）。
+> **NDK 版本固定为 27.2.12479018**。在 SDK Manager 中选择该版本，并将 `NDK_HOME` 指向对应目录。日常 CI 使用 `ubuntu-22.04`，也会显式安装同一版本。
 
 ## 第二步：配环境变量（5 分钟）
 
@@ -136,7 +136,7 @@ npm run tauri android dev                                     # App 在设备/�
 ## 出包（以后用到）
 
 ```bash
-npm run tauri android build -- --apk    # 产出 APK（签名按 D11 另配）
+npm run tauri android build -- --apk --target aarch64    # 产出 arm64 APK（签名按 D11 另配）
 ```
 
 ## 常见问题速查

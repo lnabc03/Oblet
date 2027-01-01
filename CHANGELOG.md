@@ -11,6 +11,7 @@
 ### 变更
 - Release 改为预检、并行构建工件、全部成功后统一发布；tag、版本和 CHANGELOG 必须一致，仅上传 7 个实际安装包，不生成额外校验文件。
 - 生产构建统一生成并携带 npm、Cargo、主题和字体许可，Android 支持使用 secrets 中的持久化签名密钥。
+- 精简 README 的平台、下载和构建说明，统一 Android NDK、字体平台覆盖及历史调研文档口径。
 - WebView 启用受限 CSP，阻断插件、frame 和表单提交，同时保留编辑器、本地图片与 Tauri IPC。
 - Node 24、Rust 1.101.0 和 Android NDK 27.2.12479018 纳入明确工具链约束。
 

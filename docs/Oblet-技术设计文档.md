@@ -2,7 +2,7 @@
 
 > 状态：当前架构说明，随实现同步维护。
 >
-> 支持平台：Windows 10/11 x64、Linux x86_64、Android 11+ arm64、macOS 11+ Apple Silicon 测试构建。
+> 支持平台：Windows 10/11 x64、Linux x86_64、macOS 11+ Apple Silicon 测试构建、Android 11+ arm64。
 >
 > 历史调研文档描述的是当时的方案，不应替代本文件和当前源码。
 
