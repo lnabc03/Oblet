@@ -28,7 +28,7 @@
     "@milkdown/crepe": "^7.23.0",
     "@milkdown/preset-commonmark": "^7.23.0",
     "@milkdown/prose": "^7.23.0",
-    "@milkdown/utils": "^7.23.0",
+    "@milkdown/utils": "^7.28.1",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "mdast-util-to-markdown": "^2.2.2",
