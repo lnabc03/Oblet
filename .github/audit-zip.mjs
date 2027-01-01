@@ -2,10 +2,11 @@
 // 用法: node .github/audit-zip.mjs [zip 路径]（缺省按 tauri.conf.json 版本号定位）
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { countFiles } from "./count-files.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const version = JSON.parse(
@@ -56,7 +57,7 @@ const md5 = (p) => createHash("md5").update(readFileSync(p)).digest("hex");
 const zipExe = md5(join(tmp, "oblet.exe"));
 const buildExe = md5(join(root, "src-tauri", "target", "release", "oblet.exe"));
 check("zip 内 exe 即当前构建产物", zipExe === buildExe, zipExe);
-const licCount = readdirSync(join(tmp, "licenses")).length;
+const licCount = countFiles(join(tmp, "licenses"));
 check("licenses 份数 >= 200", licCount >= 200, String(licCount));
 check(
   "bat 脚本齐全",

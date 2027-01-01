@@ -35,6 +35,11 @@ test("release workflow preserves Windows assets and adds macOS arm64 assets", ()
   assert.match(workflow, /target\/aarch64-apple-darwin\/release\/bundle\/macos\/Oblet\.app/);
   assert.match(workflow, /Oblet-\$\{VER\}-macOS-arm64/);
   assert.match(workflow, /release\/Oblet-\*-macOS-arm64\*/);
+  const licenseStep = workflow.indexOf("- run: npm run licenses");
+  assert.ok(
+    licenseStep >= 0 && licenseStep < workflow.indexOf("cargo test --locked"),
+    "macOS tests must generate license resources first",
+  );
 });
 
 test("release notes and platform artifacts converge in one guarded publish job", () => {

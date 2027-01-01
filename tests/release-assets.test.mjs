@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateReleaseMetadata } from "../.github/preflight-release.mjs";
+import { countFiles } from "../.github/count-files.mjs";
 import {
   expectedReleaseAssets,
   verifyReleaseAssets,
@@ -15,6 +16,20 @@ test("release metadata accepts the matching tag and rejects mismatches", () => {
   ).version;
   assert.equal(validateReleaseMetadata(`v${version}`), version);
   assert.throws(() => validateReleaseMetadata("v999.999.999"), /Tag must exactly match/);
+});
+
+test("license audit counts nested package files recursively", () => {
+  const root = mkdtempSync(join(tmpdir(), "oblet-license-count-"));
+  try {
+    for (const category of ["npm", "cargo", "fonts"]) {
+      mkdirSync(join(root, "licenses", category), { recursive: true });
+      writeFileSync(join(root, "licenses", category, `${category}.txt`), category);
+    }
+    writeFileSync(join(root, "licenses", "MANIFEST.txt"), "manifest");
+    assert.equal(countFiles(join(root, "licenses")), 4);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("release asset verification requires seven nonempty install packages", () => {
