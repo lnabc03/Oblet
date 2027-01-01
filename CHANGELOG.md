@@ -19,6 +19,7 @@
 - Node 24、Rust 1.101.0 和 Android NDK 27.2.12479018 纳入明确工具链约束。
 
 ### 修复
+- Windows ZIP 许可审计递归统计 `npm/`、`cargo/`、`fonts/` 中的实际文件，避免将顶层目录数量误判为许可总数。
 - Release 预检改为验证远端 annotated tag 对象及目标提交，避免 `actions/checkout` 重写本地标签引用后误判。
 - 恢复 Android 文件管理器伪路径、`sdcard/` 和相对目标目录的兼容处理，同时保留桌面 POSIX 路径中的合法反斜杠。
 - 定向升级 `cookie`、`serde_json`、`url`、`zbus` 和 `zvariant` 补丁版本，修复 Cargo audit 发现的 8 项 RustSec 漏洞。
