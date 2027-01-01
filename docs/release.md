@@ -29,7 +29,7 @@ git tag -a vX.Y.Z -m "Oblet vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-Release 工作流会预检、并行构建、验证 12 项资产及 SHA-256，最后通过 `release` environment 统一发布。可在 GitHub environment 中为 `release` 配置人工审批。
+Release 工作流会预检、并行构建、验证 12 项资产及 SHA-256，最后通过 `release` environment 统一发布。仓库已为该 environment 配置维护者人工审批。
 
 ## Android 持久化签名
 

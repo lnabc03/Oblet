@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { expectedReleaseAssets } from "../.github/verify-release-assets.mjs";
 
 const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -53,6 +54,14 @@ test("all GitHub Actions are pinned to immutable commit SHAs", () => {
     const refs = [...text(file).matchAll(/uses:\s*([^\s#]+)/g)].map((match) => match[1]);
     assert.ok(refs.length > 0);
     for (const ref of refs) assert.match(ref, /@[a-f0-9]{40}$/, `${file}: ${ref}`);
+  }
+});
+
+test("README documents all four platforms and every current release asset", () => {
+  const readme = text("README.md");
+  assert.match(readme, /支持 Windows \/ Linux \/ macOS \/ Android/);
+  for (const name of expectedReleaseAssets("x.y.z")) {
+    assert.ok(readme.includes(`\`${name}\``), `README is missing release asset ${name}`);
   }
 });
 
