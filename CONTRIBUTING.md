@@ -56,7 +56,8 @@ bash -n packaging/linux/*.sh
 
 ## 提交与 PR
 
-- 从最新 `main` 创建功能分支。
+- 代码、CI 和依赖修改从最新 `main` 创建功能分支。
+- 纯文档修订可直接提交 `main`，仍须运行相关测试和本地链接检查。
 - 提交信息使用简洁祈使语义，例如 `fix: preserve Android directory aliases`。
 - PR 应说明行为变化、受影响平台、测试证据和未覆盖的真机范围。
 - 等 CI 全绿后再合并。不要为了消除警告删除实际用于 release 的依赖或绕过测试。
