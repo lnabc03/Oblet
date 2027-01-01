@@ -29,7 +29,7 @@ git tag -a vX.Y.Z -m "Oblet vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-Release 工作流会预检、并行构建、验证 12 项资产及 SHA-256，最后通过 `release` environment 统一发布。可在 GitHub environment 中为 `release` 配置人工审批。
+Release 工作流会预检、并行构建、验证 7 个预期安装包均存在且非空，最后通过 `release` environment 统一发布。仓库已为该 environment 配置维护者人工审批。
 
 ## Android 持久化签名
 
@@ -66,5 +66,5 @@ base64 -w 0 release-keystore.jks
 
 - 预检失败：修正版本、tag 或 CHANGELOG，重新创建正确 tag，不直接上传资产。
 - 单平台构建失败：最终发布不会运行；修复后重新运行同一 tag 的 Release 工作流。
-- 校验失败：不要删除校验文件绕过。重新构建损坏资产并核对来源。
+- 资产验证失败：不要绕过预期资产或非空检查。重新构建缺失或损坏的安装包并核对来源。
 - 已发布资产发现缺陷：优先发布修正版本，不静默替换同名二进制。

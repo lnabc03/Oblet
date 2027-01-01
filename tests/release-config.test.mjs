@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { expectedReleaseAssets } from "../.github/verify-release-assets.mjs";
 
 const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -25,7 +26,7 @@ test("release workflow preserves Windows assets and adds macOS arm64 assets", ()
   const workflow = text(".github/workflows/release.yml");
   assert.match(workflow, /runs-on: windows-latest/);
   assert.match(workflow, /release\/Oblet-\*-win-x64\*/);
-  assert.match(workflow, /Oblet-\$\{VER\}-win-x64\.zip/);
+  assert.ok(text(".github/pack-zip.mjs").includes("Oblet-${version}-win-x64.zip"));
   assert.match(workflow, /Oblet-\$\{VER\}-win-x64\.exe/);
   assert.match(workflow, /runs-on: macos-15/);
   assert.match(workflow, /--target aarch64-apple-darwin --bundles app/);
@@ -34,7 +35,6 @@ test("release workflow preserves Windows assets and adds macOS arm64 assets", ()
   assert.match(workflow, /target\/aarch64-apple-darwin\/release\/bundle\/macos\/Oblet\.app/);
   assert.match(workflow, /Oblet-\$\{VER\}-macOS-arm64/);
   assert.match(workflow, /release\/Oblet-\*-macOS-arm64\*/);
-  assert.match(workflow, /shasum -a 256 "\$\{PREFIX\}\.zip" "\$\{PREFIX\}\.dmg"/);
 });
 
 test("release notes and platform artifacts converge in one guarded publish job", () => {
@@ -56,6 +56,25 @@ test("all GitHub Actions are pinned to immutable commit SHAs", () => {
   }
 });
 
+test("release automation never creates or publishes SHA sidecar files", () => {
+  for (const file of [
+    ".github/workflows/release.yml",
+    ".github/verify-release-assets.mjs",
+    ".github/stage-latest.mjs",
+    "packaging/linux/pack-native.sh",
+  ]) {
+    assert.doesNotMatch(text(file), /sha256|shasum/i, file);
+  }
+});
+
+test("README documents all four platforms and every current release asset", () => {
+  const readme = text("README.md");
+  assert.match(readme, /支持 Windows \/ Linux \/ macOS \/ Android/);
+  for (const name of expectedReleaseAssets("x.y.z")) {
+    assert.ok(readme.includes(`\`${name}\``), `README is missing release asset ${name}`);
+  }
+});
+
 test("Cargo audit can publish checks with job-scoped permissions", () => {
   const workflow = text(".github/workflows/ci.yml");
   const auditJob = workflow.split("  cargo-audit:\n")[1];
@@ -68,7 +87,5 @@ test("release preflight and asset verification cover every published platform", 
   assert.match(workflow, /preflight-release\.mjs "\$GITHUB_REF_NAME"/);
   assert.match(workflow, /git cat-file -t/);
   assert.match(workflow, /verify-release-assets\.mjs/);
-  assert.match(workflow, /win-x64\.sha256/);
-  assert.match(workflow, /sha256sum "\$\(basename "\$OUT"\)" > "\$\(basename "\$OUT"\)\.sha256"/);
   assert.match(workflow, /licenses\/MANIFEST\.txt/);
 });

@@ -1,7 +1,6 @@
 // 版本发布后的本地 chore：把当前版本对应的正式 Release 资产整理到固定 latest 目录。
 // 用法：npm run stage:latest（需要 gh 已登录，且该版本的 CI 资产已上传）。
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -23,14 +22,10 @@ const version = JSON.parse(
 const zipName = `Oblet-${version}-win-x64.zip`;
 const exeName = `Oblet-${version}-win-x64.exe`;
 const apkName = `Oblet-${version}-android-arm64.apk`;
-const apkShaName = `${apkName}.sha256`;
 const appImageName = `Oblet-${version}-linux-x86_64.AppImage`;
-const appImageShaName = `${appImageName}.sha256`;
 const nativeTarName = `Oblet-${version}-linux-x86_64.tar.gz`;
-const nativeTarShaName = `${nativeTarName}.sha256`;
 const macDmgName = `Oblet-${version}-macOS-arm64.dmg`;
 const macZipName = `Oblet-${version}-macOS-arm64.zip`;
-const macShaName = `Oblet-${version}-macOS-arm64.sha256`;
 const desktopTarget = join(releaseDir, "Oblet-latest-win-x64");
 const androidTarget = join(releaseDir, "Oblet-latest-android-arm64");
 const linuxTarget = join(releaseDir, "Oblet-latest-linux-x86_64");
@@ -52,10 +47,6 @@ function run(command, args) {
 
 function psQuote(value) {
   return `'${value.replace(/'/g, "''")}'`;
-}
-
-function sha256(path) {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
 function syncDirectory(source, target, purge = false) {
@@ -93,24 +84,12 @@ try {
   const zipPath = join(download, zipName);
   const apkPath = join(download, apkName);
 
-  function stageCheckedLinuxAsset(name, shaName) {
+  function stageLinuxAsset(name) {
     const source = join(download, name);
-    const sourceSha = join(download, shaName);
-    const target = join(linuxNext, name);
     if (!existsSync(source) || statSync(source).size === 0) {
       throw new Error(`Release 中缺少有效的 Linux 资产: ${name}`);
     }
-    const expectedSha = readFileSync(sourceSha, "utf8").trim().split(/\s+/)[0];
-    const actualSha = sha256(source);
-    if (actualSha !== expectedSha) {
-      throw new Error(`${name} 与 Release 中的 SHA-256 不一致`);
-    }
-    copyFileSync(source, target);
-    copyFileSync(sourceSha, join(linuxNext, shaName));
-    if (actualSha !== sha256(target)) {
-      throw new Error(`${name} 拷贝哈希不一致`);
-    }
-    return actualSha;
+    copyFileSync(source, join(linuxNext, name));
   }
   execFileSync("powershell", [
     "-NoProfile",
@@ -123,15 +102,11 @@ try {
     throw new Error("桌面 ZIP 中缺少有效的 oblet.exe");
   }
   copyFileSync(apkPath, join(androidNext, apkName));
-  copyFileSync(join(download, apkShaName), join(androidNext, apkShaName));
   copyFileSync(join(download, exeName), join(desktopNext, exeName));
-  if (sha256(apkPath) !== sha256(join(androidNext, apkName))) {
-    throw new Error("安卓 APK 拷贝哈希不一致");
-  }
 
-  const appImageSha = stageCheckedLinuxAsset(appImageName, appImageShaName);
-  const nativeTarSha = stageCheckedLinuxAsset(nativeTarName, nativeTarShaName);
-  for (const name of [macDmgName, macZipName, macShaName]) {
+  stageLinuxAsset(appImageName);
+  stageLinuxAsset(nativeTarName);
+  for (const name of [macDmgName, macZipName]) {
     copyFileSync(join(download, name), join(macNext, name));
   }
 
@@ -141,11 +116,8 @@ try {
   syncDirectory(macNext, macTarget, true);
   console.log(`desktop -> ${desktopTarget}`);
   console.log(`android -> ${join(androidTarget, apkName)}`);
-  console.log(`android sha256 -> ${sha256(join(androidTarget, apkName))}`);
   console.log(`linux appimage -> ${join(linuxTarget, appImageName)}`);
-  console.log(`linux appimage sha256 -> ${appImageSha}`);
   console.log(`linux native -> ${join(linuxTarget, nativeTarName)}`);
-  console.log(`linux native sha256 -> ${nativeTarSha}`);
   console.log(`macOS arm64 -> ${macTarget}`);
 } finally {
   rmSync(work, { recursive: true, force: true });

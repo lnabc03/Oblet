@@ -1,10 +1,10 @@
 # Oblet
 
 [![CI](https://github.com/lnabc03/Oblet/actions/workflows/ci.yml/badge.svg)](https://github.com/lnabc03/Oblet/actions/workflows/ci.yml)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20%C2%B7%20Linux%20x86__64%20%C2%B7%20Android%20%C2%B7%20macOS%20arm64-0078D4)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20%C2%B7%20Linux%20x86__64%20%C2%B7%20macOS%20arm64%20%C2%B7%20Android-0078D4)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
 
-轻量、快速的独立 Markdown 编辑器（Windows / Linux / Android，另提供 macOS arm64 本地测试构建）。双击 `.md` 即开即编辑，支持单窗口多标签页，不需要库（vault）、登录或联网，不收集任何数据。
+轻量、快速的跨平台 Markdown 编辑器，支持 Windows / Linux / macOS / Android。双击 `.md` 即开即编辑，支持单窗口多标签页，不需要库（vault）、登录或联网，不收集任何数据。macOS 当前提供 ad-hoc 签名的 Apple Silicon 测试构建，具体限制见下载说明。
 
 内置 6 款白名单复刻主题，均支持深色 / 浅色 / 跟随系统。第一原则是**序列化保真**：保存不对 Markdown 原文做侵入性修改，与 Obsidian 双向编辑同一文件无损。
 
@@ -56,7 +56,18 @@
 
 ## 下载与使用
 
-最新安装包见 [Releases](https://github.com/lnabc03/Oblet/releases)，历史变更见 [CHANGELOG](CHANGELOG.md)。
+最新安装包见 [Releases](https://github.com/lnabc03/Oblet/releases)，历史变更见 [CHANGELOG](CHANGELOG.md)。日常 CI 只执行测试和编译；推送符合版本要求的 annotated tag 后，Release 工作流会在四个平台全部构建成功、资产校验通过并经 `release` environment 审批后统一发布，不产生缺少单个平台的残缺 Release。
+
+当前工作流每次发布以下 7 个安装包，`x.y.z` 代表版本号：
+
+| 平台 | Release 文件 | 数量 |
+| --- | --- | ---: |
+| Windows 10 / 11 x64 | `Oblet-x.y.z-win-x64.zip`、`Oblet-x.y.z-win-x64.exe` | 2 |
+| Linux x86_64 | `Oblet-x.y.z-linux-x86_64.AppImage`、`Oblet-x.y.z-linux-x86_64.tar.gz` | 2 |
+| macOS 11+ Apple Silicon | `Oblet-x.y.z-macOS-arm64.dmg`、`Oblet-x.y.z-macOS-arm64.zip` | 2 |
+| Android 11+ arm64 | `Oblet-x.y.z-android-arm64.apk` | 1 |
+
+历史 Release 可能包含后续版本不再提供的校验文件，或缺少后续新增的平台资产。
 
 ### Windows
 
@@ -70,7 +81,7 @@
 
 ### Linux（x86_64）
 
-自 0.10.0 起提供 Linux x86_64 发行包，已在 Arch Linux rolling + niri/Wayland 完成本机验收，其他发行版和架构暂不承诺兼容。版本标签触发 CI 时，完整 AppImage、Arch 原生 tar.gz 及各自 SHA-256 会和 Windows、Android 资产一起上传到同一 Release。
+自 0.10.0 起提供 Linux x86_64 发行包，已在 Arch Linux rolling + niri/Wayland 完成本机验收，其他发行版和架构暂不承诺兼容。当前 Release 工作流会把完整 AppImage、Arch 原生 tar.gz 与 Windows、macOS、Android 资产一起上传到同一 Release。
 
 1. **完整 AppImage（任意 x86_64 发行版）**：下载 `Oblet-x.y.z-linux-x86_64.AppImage`，执行 `chmod +x Oblet-x.y.z-linux-x86_64.AppImage` 后即可直接运行；无 FUSE 环境可追加 `--appimage-extract-and-run`
 2. **Arch 原生 tar.gz（体积约 8MB）**：在 Arch 上安装官方源依赖 `sudo pacman -S webkit2gtk-4.1 gtk3 librsvg`，下载 `Oblet-x.y.z-linux-x86_64.tar.gz` 并解压。可直接运行 `./usr/bin/oblet`，或在解压目录执行 `./install-desktop.sh .` 安装到用户目录；复用系统 WebKitGTK 可避免 AppImage 自带的约 100MB 运行时
@@ -91,7 +102,7 @@ Release 工作流优先使用仓库 secrets 中的持久化 keystore。未配置
 
 ### macOS（Apple Silicon 测试构建）
 
-Release 工作流可生成 `Oblet-x.y.z-macOS-arm64.dmg`、ZIP 和 SHA-256，实际提供情况以对应 Release 为准。当前使用 ad-hoc 签名，未做 Developer ID 签名和 Apple 公证，仅用于开发测试。
+系统要求：macOS 11+（Apple Silicon）。当前 Release 工作流会与其他平台一同生成 `Oblet-x.y.z-macOS-arm64.dmg` 和 ZIP；缺少任一预期资产或资产验证失败都会阻止发布。当前使用 ad-hoc 签名，未做 Developer ID 签名和 Apple 公证，仅用于开发测试。
 
 在 Apple Silicon Mac 上运行 `npm ci`，再运行
 `npm run tauri build -- --target aarch64-apple-darwin --bundles app`。

@@ -146,7 +146,7 @@ Release 只由 semver 形式的 annotated tag 触发，不能由普通 PR 自动
 
 1. 校验 tag、所有版本文件和 CHANGELOG，运行测试。
 2. Windows、Linux、Android、macOS 并行构建并上传短期工件。
-3. 所有平台成功后，最终 job 下载工件，验证 12 项预期资产和全部 SHA-256。
+3. 所有平台成功后，最终 job 下载工件，验证 7 个预期安装包均存在且非空。
 4. `release` environment 统一创建完整 Release，避免部分平台失败留下残缺发行版。
 
 详见 `docs/release.md`。没有最终人工验收时不得打 tag 或发布。

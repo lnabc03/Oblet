@@ -64,15 +64,12 @@ jobs:
         run: |
           node .github/pack-zip.mjs
           node .github/audit-zip.mjs
-      - name: Stage Windows assets and checksums
+      - name: Stage Windows assets
         shell: bash
         run: |
           set -euo pipefail
           VER=$(node -p "JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version")
           cp src-tauri/target/release/oblet.exe "release/Oblet-${VER}-win-x64.exe"
-          cd release
-          sha256sum "Oblet-${VER}-win-x64.zip" "Oblet-${VER}-win-x64.exe" > "Oblet-${VER}-win-x64.sha256"
-          sha256sum -c "Oblet-${VER}-win-x64.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: oblet-win-x64
@@ -132,11 +129,6 @@ jobs:
           fi
           mkdir -p release
           install -m 0755 "$SOURCE" "release/$BASE"
-          (
-            cd release
-            sha256sum "$BASE" > "$BASE.sha256"
-            sha256sum -c "$BASE.sha256"
-          )
       - run: packaging/linux/pack-native.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -178,7 +170,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run tauri android build -- --apk --target aarch64
-      - name: Sign APK and generate SHA-256
+      - name: Sign and verify APK
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -214,15 +206,10 @@ jobs:
               --out "$OUT" "$UNSIGNED"
           fi
           "$BT/apksigner" verify --print-certs "$OUT"
-          (
-            cd release
-            sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256"
-            sha256sum -c "$(basename "$OUT").sha256"
-          )
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: oblet-android-arm64
-          path: release/Oblet-*-android-arm64.apk*
+          path: release/Oblet-*-android-arm64.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -275,11 +262,6 @@ jobs:
           hdiutil create -volname Oblet -srcfolder "$STAGE" -ov -format UDZO "release/${PREFIX}.dmg"
           unzip -t "release/${PREFIX}.zip"
           hdiutil verify "release/${PREFIX}.dmg"
-          (
-            cd release
-            shasum -a 256 "${PREFIX}.zip" "${PREFIX}.dmg" > "${PREFIX}.sha256"
-            shasum -a 256 -c "${PREFIX}.sha256"
-          )
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: oblet-macos-arm64
@@ -313,7 +295,13 @@ jobs:
       - name: Publish complete Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          files: release/Oblet-*
+          files: |
+            release/Oblet-*.zip
+            release/Oblet-*.exe
+            release/Oblet-*.AppImage
+            release/Oblet-*.tar.gz
+            release/Oblet-*.apk
+            release/Oblet-*.dmg
           body_path: release/release-notes.md
           fail_on_unmatched_files: true
           token: ${{ secrets.GITHUB_TOKEN }}
