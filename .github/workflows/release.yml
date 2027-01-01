@@ -237,6 +237,7 @@ jobs:
           workspaces: src-tauri
           cache-all-crates: true
       - run: npm ci
+      - run: npm run licenses
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Build ad-hoc signed macOS arm64 app
         run: npm run tauri build -- --target aarch64-apple-darwin --bundles app
