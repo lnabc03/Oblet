@@ -85,7 +85,9 @@ test("Cargo audit can publish checks with job-scoped permissions", () => {
 test("release preflight and asset verification cover every published platform", () => {
   const workflow = text(".github/workflows/release.yml");
   assert.match(workflow, /preflight-release\.mjs "\$GITHUB_REF_NAME"/);
-  assert.match(workflow, /git cat-file -t/);
+  assert.match(workflow, /git fetch --no-tags origin "refs\/tags\/\$\{GITHUB_REF_NAME\}"/);
+  assert.match(workflow, /git cat-file -t FETCH_HEAD/);
+  assert.match(workflow, /git rev-parse 'FETCH_HEAD\^\{\}'/);
   assert.match(workflow, /verify-release-assets\.mjs/);
   assert.match(workflow, /licenses\/MANIFEST\.txt/);
 });

@@ -29,7 +29,9 @@ jobs:
       - name: Validate tag, versions and changelog
         run: |
           node .github/preflight-release.mjs "$GITHUB_REF_NAME"
-          test "$(git cat-file -t "$GITHUB_REF_NAME")" = "tag"
+          git fetch --no-tags origin "refs/tags/${GITHUB_REF_NAME}"
+          test "$(git cat-file -t FETCH_HEAD)" = "tag"
+          test "$(git rev-parse 'FETCH_HEAD^{}')" = "$(git rev-parse HEAD)"
       - run: npm test
       - run: node .github/extract-release-notes.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
